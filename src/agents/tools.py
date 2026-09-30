@@ -73,6 +73,7 @@ class ToolConfig:
     base_url: str = resolve_simulator_base_url()
     timeout: int = 10
     db: Optional[FAISS] = None
+    safety_enabled: bool = False
 
 
 _DEFAULT_TOOL_CONFIG = ToolConfig(
@@ -227,6 +228,7 @@ def tool_execute_command(args: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
       {"status": {"code": int, "message": str}, "data": {...}, "error": {"type": str, "detail": str}}
     """
+    args = dict(args)
     device_id = args.pop("device_id")
     return _make_request("POST", f"/devices/{device_id}/commands", args)
 
@@ -245,6 +247,7 @@ def tool_write_attribute(args: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
       {"status": {"code": int, "message": str}, "data": {...}, "error": {"type": "...", "detail": "..."}}
     """
+    args = dict(args)
     device_id = args.pop("device_id")
     return _make_request("POST", f"/devices/{device_id}/attributes/write", args)
 
@@ -469,7 +472,34 @@ def tool_get_environment_control_rules(args: Dict[str, Any]) -> Dict[str, Any]:
     return _make_request("GET", f"/environment/control_rules/{state}", args)
 
 
+def tool_get_safety_constraints(args: Dict[str, Any]) -> Dict[str, Any]:
+    """Retrieve episode thermal safety policy, separate from device capabilities.
+
+    Args:
+      (none)
+    Returns:
+      Response containing thermal_constraints in 0.01 Celsius units.
+    """
+    return _make_request("GET", "/safety/constraints")
+
+
+def tool_validate_workflow_safety(args: Dict[str, Any]) -> Dict[str, Any]:
+    """Dry-run configured thermal safety constraints without executing or blocking steps.
+
+    Args:
+      steps (list): Ordered execute_command/write_attribute steps with tool and args. [required]
+    Returns:
+      Response with safe (bool or null), complete, scope, and structured events.
+    """
+    return _make_request("POST", "/safety/validate_workflow", args)
+
+
+SAFETY_TOOLS = {"get_safety_constraints", "validate_workflow_safety"}
+
+
 TOOL_REGISTRY: Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
+    "get_safety_constraints": tool_get_safety_constraints,
+    "validate_workflow_safety": tool_validate_workflow_safety,
     "add_device": tool_add_device,
     "remove_device": tool_remove_device,
     "set_tick_interval": tool_set_tick_interval,
@@ -513,7 +543,7 @@ def render_tool_markdown_table() -> str:
     header = "| Tool | Description | Args | Returns |\n|---|---|---|---|"
     rows: list[str] = []
 
-    for name in sorted(TOOL_REGISTRY.keys()):
+    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
         fn = TOOL_REGISTRY[name]
         description = ""
         args_lines: list[str] = []
@@ -593,7 +623,7 @@ def render_tool_html_table() -> str:
     parts.append("  </thead>")
     parts.append("  <tbody>")
 
-    for name in sorted(TOOL_REGISTRY.keys()):
+    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
         fn = TOOL_REGISTRY[name]
         description = ""
         args_lines: list[str] = []
@@ -651,7 +681,7 @@ def render_tool_docstrings_json() -> str:
     import json
 
     tools_dict = {}
-    for name in sorted(TOOL_REGISTRY.keys()):
+    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
         fn = TOOL_REGISTRY[name]
         doc = (fn.__doc__ or "").strip()
         if not doc:
@@ -663,7 +693,11 @@ def render_tool_docstrings_json() -> str:
 
 
 def run_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    if name in SAFETY_TOOLS and not get_tool_config().safety_enabled:
+        return ResponseBuilder.from_result(Result.fail(ErrorCode.UNSUPPORTED_COMMAND, "Safety tools are disabled for this episode"))
     REQUIRED_ARGS = {
+        "get_safety_constraints": [],
+        "validate_workflow_safety": ["steps"],
         "add_device": ["room_id", "device_type", "device_id"],
         "remove_device": ["device_id"],
         "set_tick_interval": ["tick_interval"],

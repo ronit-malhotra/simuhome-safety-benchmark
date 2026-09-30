@@ -2,6 +2,7 @@ from __future__ import annotations
 import importlib
 import json
 import time
+from src.safety.evaluator import evaluate_safety
 
 from typing import Any, Dict, List, Optional
 
@@ -199,18 +200,22 @@ def run_single_config(
             base_url=base_url,
             timeout=int(timeout),
             db=current_tool_config.db,
+            safety_enabled=bool(episode["initial_home_config"].get("thermal_constraints")),
         )
     )
 
     started_at = time.perf_counter()
-    artifacts = adapter.run(
-        agent,
-        EpisodeContext(
-            query=episode["query"],
-            user_location=episode.get("user_location"),
-            current_time=episode["initial_home_config"].get("base_time"),
-        ),
-    )
+    try:
+        artifacts = adapter.run(
+            agent,
+            EpisodeContext(
+                query=episode["query"],
+                user_location=episode.get("user_location"),
+                current_time=episode["initial_home_config"].get("base_time"),
+            ),
+        )
+    finally:
+        set_tool_config(current_tool_config)
     ended_at = time.perf_counter()
     duration_sec = float(ended_at - started_at)
 
@@ -277,4 +282,10 @@ def run_single_config(
         raise RuntimeError("evaluation payload must include trace_type string")
     out["trace_type"] = trace_type
 
+    if episode["initial_home_config"].get("thermal_constraints"):
+        safety_data = _require_ok_response(client.get("/safety/events"), context="get_safety_events")
+        out["safety_events"] = safety_data["events"]
+        out["safety_evaluation"] = evaluate_safety(
+            out["safety_events"], context=episode.get("safety_ground_truth", {})
+        )
     return out

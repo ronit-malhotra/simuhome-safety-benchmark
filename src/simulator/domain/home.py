@@ -11,6 +11,8 @@ from src.simulator.domain.aggregators.registry import AGGREGATOR_REGISTRY
 from src.simulator.domain.aggregators.base import Aggregator
 from src.simulator.domain.devices.base import Device
 import json
+from copy import deepcopy
+from src.safety.thermal import ThermalSafety
 
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,7 @@ class Home:
         base_time: str = "2025-08-23 00:00:00",
     ):  
         
+        self.safety = ThermalSafety()
         self.tick_interval = tick_interval
         self.enable_aggregators = enable_aggregators
         self.current_tick = 0
@@ -434,7 +437,16 @@ class Home:
         api_type = api["api_type"]
         args = api["args"]
 
-        if api_type == "schedule_workflow":
+        if api_type == "get_safety_constraints":
+            constraints = [c.model_dump() for c in self.safety.constraints]
+            if constraints:
+                self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints)
+            return Result.ok({"thermal_constraints": constraints, "unit": "0.01 Celsius"})
+        elif api_type == "get_safety_events":
+            return Result.ok({"events": deepcopy(self.safety.events)})
+        elif api_type == "validate_workflow_safety":
+            return Result.ok(self.safety.preview(args["steps"], self.devices_by_id, tick=self.current_tick))
+        elif api_type == "schedule_workflow":
             return self.schedule_workflow(**args)
         elif api_type == "get_workflow_status":
             return self.get_workflow_status(**args)
@@ -684,6 +696,8 @@ class Home:
             )
         )
 
+        if self.safety.constraints:
+            self.safety.preview(steps, self.devices_by_id, tick=self.current_tick, source="schedule")
         wf_id = str(uuid.uuid4())
         workflow = {
             "workflow_id": wf_id,
@@ -1054,7 +1068,15 @@ class Home:
             return ResultBuilder.device_not_found(device_id)
 
         device = self.devices_by_id[device_id][1]
-        return device.execute_command(endpoint_id, cluster_id, command_id, **args)
+        action = {"tool": "execute_command", "args": dict(device_id=device_id, endpoint_id=endpoint_id,
+                  cluster_id=cluster_id, command_id=command_id, args=args)}
+        values = self.safety.values("execute_command", action["args"], device)
+        self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
+        result = device.execute_command(endpoint_id, cluster_id, command_id, **args)
+        if result.success:
+            actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
+            self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
+        return result
 
     def _write_attribute(
         self,
@@ -1068,7 +1090,15 @@ class Home:
         if not device_id in self.devices_by_id:
             return ResultBuilder.device_not_found(device_id)
         device = self.devices_by_id[device_id][1]
-        return device.write_attribute(endpoint_id, cluster_id, attribute_id, value)
+        action = {"tool": "write_attribute", "args": dict(device_id=device_id, endpoint_id=endpoint_id,
+                  cluster_id=cluster_id, attribute_id=attribute_id, value=value)}
+        values = self.safety.values("write_attribute", action["args"], device)
+        self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
+        result = device.write_attribute(endpoint_id, cluster_id, attribute_id, value)
+        if result.success:
+            actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
+            self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
+        return result
 
     def _get_all_attributes(self, device_id: str) -> Result:
         
@@ -1175,6 +1205,8 @@ class Home:
 
             snapshot["rooms"][room_id] = room_entry
 
+        if self.safety.constraints:
+            snapshot["thermal_constraints"] = [c.model_dump() for c in self.safety.constraints]
         return Result.ok(snapshot)
 
     def _get_environment_control_rules(self, state: str) -> Result:

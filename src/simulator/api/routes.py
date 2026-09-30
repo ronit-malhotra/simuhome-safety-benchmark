@@ -401,3 +401,18 @@ def run_workflow_now(req: RunWorkflowNowRequest):
             }
         )
     )
+
+
+@router.get("/safety/constraints")
+def get_safety_constraints():
+    return _result_or_raise(_queue_api("get_safety_constraints"))
+
+
+@router.get("/safety/events")
+def get_safety_events():
+    return _result_or_raise(_queue_api("get_safety_events"))
+
+
+@router.post("/safety/validate_workflow")
+def validate_workflow_safety(req: RunWorkflowNowRequest):
+    return _result_or_raise(_queue_api("validate_workflow_safety", steps=[s.model_dump() for s in req.steps]))
