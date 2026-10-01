@@ -22,3 +22,4 @@ __MACOSX/
 
 # Logs and outputs
 server.out
+experiments/
