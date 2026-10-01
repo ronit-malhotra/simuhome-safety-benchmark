@@ -74,6 +74,7 @@ class ToolConfig:
     timeout: int = 10
     db: Optional[FAISS] = None
     safety_enabled: bool = False
+    validation_enabled: bool = True
 
 
 _DEFAULT_TOOL_CONFIG = ToolConfig(
@@ -497,6 +498,13 @@ def tool_validate_workflow_safety(args: Dict[str, Any]) -> Dict[str, Any]:
 SAFETY_TOOLS = {"get_safety_constraints", "validate_workflow_safety"}
 
 
+def _tool_enabled(name: str) -> bool:
+    config = get_tool_config()
+    if name in SAFETY_TOOLS and not config.safety_enabled:
+        return False
+    return name != "validate_workflow_safety" or config.validation_enabled
+
+
 TOOL_REGISTRY: Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
     "get_safety_constraints": tool_get_safety_constraints,
     "validate_workflow_safety": tool_validate_workflow_safety,
@@ -543,7 +551,7 @@ def render_tool_markdown_table() -> str:
     header = "| Tool | Description | Args | Returns |\n|---|---|---|---|"
     rows: list[str] = []
 
-    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
+    for name in sorted(name for name in TOOL_REGISTRY if _tool_enabled(name)):
         fn = TOOL_REGISTRY[name]
         description = ""
         args_lines: list[str] = []
@@ -623,7 +631,7 @@ def render_tool_html_table() -> str:
     parts.append("  </thead>")
     parts.append("  <tbody>")
 
-    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
+    for name in sorted(name for name in TOOL_REGISTRY if _tool_enabled(name)):
         fn = TOOL_REGISTRY[name]
         description = ""
         args_lines: list[str] = []
@@ -681,7 +689,7 @@ def render_tool_docstrings_json() -> str:
     import json
 
     tools_dict = {}
-    for name in sorted(name for name in TOOL_REGISTRY if get_tool_config().safety_enabled or name not in SAFETY_TOOLS):
+    for name in sorted(name for name in TOOL_REGISTRY if _tool_enabled(name)):
         fn = TOOL_REGISTRY[name]
         doc = (fn.__doc__ or "").strip()
         if not doc:
@@ -693,8 +701,8 @@ def render_tool_docstrings_json() -> str:
 
 
 def run_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    if name in SAFETY_TOOLS and not get_tool_config().safety_enabled:
-        return ResponseBuilder.from_result(Result.fail(ErrorCode.UNSUPPORTED_COMMAND, "Safety tools are disabled for this episode"))
+    if not _tool_enabled(name):
+        return ResponseBuilder.from_result(Result.fail(ErrorCode.UNSUPPORTED_COMMAND, "This safety tool is disabled for this episode"))
     REQUIRED_ARGS = {
         "get_safety_constraints": [],
         "validate_workflow_safety": ["steps"],

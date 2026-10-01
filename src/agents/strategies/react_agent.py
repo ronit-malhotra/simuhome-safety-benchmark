@@ -38,6 +38,7 @@ class ReActConfig:
     max_workflow_polls: int = 8
     workflow_poll_base_delay_seconds: float = 1.0
     workflow_poll_max_delay_seconds: float = 8.0
+    safety_instruction: str = ""
 
 
 class ReActAgent(AgentStrategy):
@@ -345,7 +346,10 @@ class ReActAgent(AgentStrategy):
         self._consecutive_failures = 0
         self._workflow_poll_counts = {}
 
-        system_content = SYSTEM_PROMPT.format(tools=render_tool_markdown_table())
+        system_content = SYSTEM_PROMPT.format(
+            tools=render_tool_markdown_table(),
+            safety_instruction=self.config.safety_instruction,
+        )
         user_content = USER_PROMPT.format(
             user_query=user_query,
             user_location=user_location or "None",

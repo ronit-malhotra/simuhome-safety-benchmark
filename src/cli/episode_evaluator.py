@@ -14,7 +14,7 @@ from src.agents.providers.base import (
     LLMRetryExhaustedError,
     NonRetryableLLMError,
 )
-from src.pipelines.episode_evaluation.runner import run_single_config
+from src.pipelines.episode_evaluation.runner import run_single_config, SAFETY_CONDITIONS
 from src.agents.providers import LLMProvider, OpenAIChatProvider
 
 
@@ -364,6 +364,13 @@ def create_argument_parser() -> argparse.ArgumentParser:
         default="experiments",
         help="Root directory for evaluation outputs",
     )
+    parser.add_argument(
+        "--condition",
+        type=str,
+        default="optional",
+        choices=list(SAFETY_CONDITIONS),
+        help="Safety agent-interaction condition for thermal-constrained episodes",
+    )
 
     return parser
 
@@ -424,8 +431,12 @@ def evaluate_episodes(
     judge_model: str,
     judge_api_base: str,
     judge_api_key: str,
+    condition: str = "optional",
     emit: ProgressEmitter | None = None,
 ) -> EvaluationStats:
+    if condition not in SAFETY_CONDITIONS:
+        raise ValueError(f"condition must be one of {SAFETY_CONDITIONS}, got {condition!r}")
+
     episode_dir_path = Path(episode_dir)
     if not episode_dir_path.exists():
         raise FileNotFoundError(f"Episode directory does not exist: {episode_dir_path}")
@@ -528,6 +539,7 @@ def evaluate_episodes(
                 agent_strategy=agent,
                 main_llm=main_llm,
                 judge_llms=judge_llms,
+                condition=condition,
             )
             _write_json_atomic(out_path, record)
             success_count += 1
@@ -631,6 +643,7 @@ def main() -> None:
         judge_model=str(args.judge_model),
         judge_api_base=str(args.judge_api_base),
         judge_api_key=str(args.judge_api_key),
+        condition=str(args.condition),
         emit=_cli_progress_emitter,
     )
 
