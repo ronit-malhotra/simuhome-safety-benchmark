@@ -164,6 +164,9 @@ def _merge_evaluation_payload(
     return merged
 
 
+SAFETY_CONDITIONS = ("baseline", "optional", "prompted")
+
+
 def run_single_config(
     *,
     cfg_path: str,
@@ -173,7 +176,11 @@ def run_single_config(
     agent_strategy: str = "react",
     main_llm: LLMProvider,
     judge_llms: List[LLMProvider],
+    condition: str = "optional",
 ) -> Dict[str, Any]:
+    if condition not in SAFETY_CONDITIONS:
+        raise ValueError(f"condition must be one of {SAFETY_CONDITIONS}, got {condition!r}")
+
     with open(cfg_path, "r", encoding="utf-8") as f:
         episode = json.load(f)
 
@@ -200,7 +207,8 @@ def run_single_config(
             base_url=base_url,
             timeout=int(timeout),
             db=current_tool_config.db,
-            safety_enabled=bool(episode["initial_home_config"].get("thermal_constraints")),
+            safety_enabled=condition != "baseline"
+            and bool(episode["initial_home_config"].get("thermal_constraints")),
         )
     )
 
@@ -265,6 +273,7 @@ def run_single_config(
         out["conflict_type"] = conflict_type
     out["model"] = str(getattr(main_llm, "model", ""))
     out["strategy"] = canonical_strategy
+    out["condition"] = condition
     out["config_path"] = cfg_path
     out["query"] = episode["query"]
     out["duration"] = duration_sec
