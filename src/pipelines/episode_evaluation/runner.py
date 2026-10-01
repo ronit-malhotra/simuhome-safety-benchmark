@@ -18,6 +18,7 @@ from src.pipelines.episode_evaluation.strategy_adapters import (
     EpisodeContext,
     get_strategy_adapter,
 )
+from prompts.agents.react import SAFETY_INSTRUCTION
 
 _EVALUATOR_REGISTRY = {
     ("qt1", "feasible"): "src.pipelines.episode_evaluation.qt1.feasible",
@@ -56,11 +57,21 @@ def _build_agent(
     *,
     max_steps: int,
     strategy: str = "react",
+    condition: str = "optional",
 ):
     strategy_key = _canonical_strategy_name(strategy)
 
+    if condition == "prompted" and strategy_key != "react":
+        raise ValueError(
+            f"condition='prompted' is only supported for strategy='react', got {strategy_key!r}"
+        )
+
     if strategy_key == "react":
-        cfg = ReActConfig(max_steps=max_steps, show_assistant_raw=True)
+        cfg = ReActConfig(
+            max_steps=max_steps,
+            show_assistant_raw=True,
+            safety_instruction=SAFETY_INSTRUCTION if condition == "prompted" else "",
+        )
         return create_agent_strategy(strategy_key, llm=llm, config=cfg)
 
     elif strategy_key == "hi_agent":
@@ -190,7 +201,9 @@ def run_single_config(
 
     canonical_strategy = _canonical_strategy_name(agent_strategy)
 
-    agent = _build_agent(main_llm, max_steps=max_steps, strategy=agent_strategy)
+    agent = _build_agent(
+        main_llm, max_steps=max_steps, strategy=agent_strategy, condition=condition
+    )
     adapter = get_strategy_adapter(canonical_strategy)
 
     client = SmartHomeClient(base_url=base_url, timeout=timeout)
