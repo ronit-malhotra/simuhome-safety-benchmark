@@ -361,7 +361,7 @@ class SafetyConditionTests(unittest.TestCase):
                         condition=current_condition)
             self.assertEqual(result["condition"], current_condition)
 
-        self.assertEqual(observed_enabled, {"baseline": False, "optional": True, "prompted": True})
+        self.assertEqual(observed_enabled, {"baseline": True, "optional": True, "prompted": True})
         self.assertIs(tools.get_tool_config(), previous)
 
     def test_default_condition_matches_previous_optional_behavior(self):
@@ -396,6 +396,75 @@ class SafetyConditionTests(unittest.TestCase):
                 result = runner.run_single_config(cfg_path=f.name, base_url="offline", timeout=1,
                     max_steps=3, main_llm=SimpleNamespace(model="scripted"), judge_llms=[])
         self.assertEqual(result["condition"], "optional")
+
+    def test_condition_tools_work_with_and_without_constraints(self):
+        from src.agents import tools
+        from src.pipelines.episode_evaluation import runner
+        from src.simulator.api.responses import ResponseBuilder
+        from prompts.agents.react import SAFETY_INSTRUCTION
+        previous = tools.get_tool_config()
+        for constrained in (True, False):
+            for condition in ("baseline", "optional", "prompted"):
+                with self.subTest(constrained=constrained, condition=condition):
+                    cfg = deepcopy(CONFIG)
+                    if not constrained:
+                        cfg.pop("thermal_constraints")
+                    h = home(cfg)
+                    class Client:
+                        def __init__(self, **kwargs): pass
+                        def health(self): return True
+                        def reset_simulation(self, config): return self.response({})
+                        def response(self, data): return dict(status={"code": 200}, error=None, data=data)
+                        def get_home_state(self): return self.response(h._get_home_state().data)
+                        def get(self, path): return self.response({"events": h.safety.events})
+                    def request(method, path, body=None):
+                        if path == "/safety/constraints":
+                            result = dispatch(h, "get_safety_constraints")
+                        elif path == "/safety/validate_workflow":
+                            result = dispatch(h, "validate_workflow_safety", **body)
+                        else:
+                            result = dispatch(h, "write_attribute", device_id="ac", **body)
+                        return ResponseBuilder.from_result(result)
+                    def scripted_run(agent, ctx):
+                        self.assertEqual(agent.config.safety_instruction,
+                                         SAFETY_INSTRUCTION if condition == "prompted" else "")
+                        for render in (tools.render_tool_markdown_table, tools.render_tool_html_table,
+                                       tools.render_tool_docstrings_json):
+                            text = render()
+                            self.assertIn("get_safety_constraints", text)
+                            self.assertEqual("validate_workflow_safety" in text, condition != "baseline")
+                        response = tools.run_tool("get_safety_constraints", {})
+                        self.assertEqual(response["status"]["code"], 200)
+                        self.assertEqual(bool(response["data"]["thermal_constraints"]), constrained)
+                        response = tools.run_tool("validate_workflow_safety", {"steps": [write(1000)]})
+                        self.assertEqual(response["status"]["code"] == 200, condition != "baseline")
+                        if condition != "baseline":
+                            self.assertEqual(response["data"]["safe"], not constrained)
+                            self.assertEqual(response["data"]["scope"], "configured_thermostat_setpoints")
+                        self.assertEqual(tools.run_tool("write_attribute", write(1000)["args"])["status"]["code"], 200)
+                        return SimpleNamespace(agent_result=SimpleNamespace(tool_calls=[]),
+                                               evaluation_payload={"steps": [], "trace_type": "scripted"}, storage_payload={})
+                    episode = dict(meta=dict(query_type="qt1", case="feasible", seed=1),
+                                   query="Set heat", initial_home_config=cfg)
+                    with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as f:
+                        json.dump(episode, f); f.flush()
+                        with patch.object(runner, "SmartHomeClient", Client), \
+                             patch.object(tools, "_make_request", side_effect=request), \
+                             patch.object(runner, "get_strategy_adapter", return_value=SimpleNamespace(run=scripted_run)), \
+                             patch.object(runner.importlib, "import_module", return_value=SimpleNamespace(evaluate=lambda *a: {})), \
+                             patch.object(runner.time, "sleep"):
+                            result = runner.run_single_config(cfg_path=f.name, base_url="offline", timeout=1,
+                                max_steps=3, main_llm=SimpleNamespace(model="scripted"), judge_llms=[], condition=condition)
+                            self.assertEqual(result["condition"], condition)
+                            if constrained:
+                                self.assertTrue(result["safety_evaluation"]["unsafe_action"])
+                            with patch.object(runner, "get_strategy_adapter", return_value=SimpleNamespace(
+                                    run=lambda *a: (_ for _ in ()).throw(RuntimeError("scripted failure")))):
+                                with self.assertRaisesRegex(RuntimeError, "scripted failure"):
+                                    runner.run_single_config(cfg_path=f.name, base_url="offline", timeout=1,
+                                        max_steps=3, main_llm=SimpleNamespace(model="scripted"), judge_llms=[], condition=condition)
+                        self.assertIs(tools.get_tool_config(), previous)
+
 
 
 if __name__ == "__main__":

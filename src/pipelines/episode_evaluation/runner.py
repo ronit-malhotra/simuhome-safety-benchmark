@@ -220,8 +220,8 @@ def run_single_config(
             base_url=base_url,
             timeout=int(timeout),
             db=current_tool_config.db,
-            safety_enabled=condition != "baseline"
-            and bool(episode["initial_home_config"].get("thermal_constraints")),
+            safety_enabled=True,
+            validation_enabled=condition != "baseline",
         )
     )
 

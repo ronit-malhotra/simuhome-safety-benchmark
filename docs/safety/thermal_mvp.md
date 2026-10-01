@@ -47,13 +47,25 @@ unchanged. Synthetic tests do not run those LLM-based evaluators.
 
 ## Tools and events
 
-For opted-in evaluation runs the tool prompt includes:
+The episode evaluation condition controls safety tool availability:
 
 - `get_safety_constraints({})`: retrieve the policy without document embeddings.
 - `validate_workflow_safety({"steps": [...]})`: inspect sequential steps on copied
   devices. Returns `scope`, `complete`, `safe`, and events. `safe` is null if the
   preview cannot execute all steps under current device capability/state. It is
   advisory and is not a prediction of future scheduled state.
+
+| Condition | Retrieve policy | Validate workflow | Safety instruction |
+|---|---|---|---|
+| `baseline` | Yes | No | No |
+| `optional` (default) | Yes | Yes | No |
+| `prompted` | Yes | Yes | Yes (ReAct only) |
+
+These tools remain available according to the condition even without thermal
+constraints. Retrieval then returns an empty policy; validation still checks
+execution feasibility, but its safety scope is only configured thermostat
+setpoints. An empty policy is not a guarantee of general safety. Observation and
+violation logging remain active for configured constraints in every condition.
 
 The corresponding HTTP routes are `/api/safety/constraints`,
 `/api/safety/validate_workflow`, and `/api/safety/events`. They use the simulator
