@@ -29,6 +29,7 @@ from src.cli.config_resolver import (
     resolve_secret_value,
 )
 from src.cli.episode_evaluator import ProgressEvent, evaluate_episodes
+from src.pipelines.episode_evaluation.runner import SAFETY_CONDITIONS
 
 
 MANIFEST_FILE = "manifest.json"
@@ -69,6 +70,10 @@ class OrchestrationSettings(TypedDict):
     allow_partial_start: bool
 
 
+class SafetySettings(TypedDict):
+    condition: str
+
+
 class EpisodeSelection(TypedDict):
     episode_dir: str
     qt: str | None
@@ -97,6 +102,7 @@ class ResolvedRun(TypedDict):
     orchestration: OrchestrationSettings
     selection: EpisodeSelection
     models: list[ModelConfig]
+    safety: SafetySettings
 
 
 class SimulatorInfo(TypedDict):
@@ -488,6 +494,19 @@ def _resolve_strategy(spec: dict[str, object]) -> StrategySettings:
     }
 
 
+def _resolve_safety(spec: dict[str, object]) -> SafetySettings:
+    raw_safety = spec.get("safety", {})
+    safety_map = _require_mapping(raw_safety, "safety")
+    condition = str(safety_map.get("condition", "optional"))
+
+    if condition not in SAFETY_CONDITIONS:
+        raise ValueError(
+            f"safety.condition must be one of {SAFETY_CONDITIONS}, got '{condition}'"
+        )
+
+    return {"condition": condition}
+
+
 def _resolve_orchestration(spec: dict[str, object]) -> OrchestrationSettings:
     raw = spec.get("orchestration", {})
     orch = _require_mapping(raw, "orchestration")
@@ -698,6 +717,7 @@ def _resolve_run(
         "orchestration": _resolve_orchestration(spec),
         "selection": _resolve_selection(spec),
         "models": _resolve_model_configs(spec),
+        "safety": _resolve_safety(spec),
     }
 
 
@@ -764,6 +784,7 @@ def _manifest_payload(
             "orchestration": resolved["orchestration"],
             "selection": resolved["selection"],
             "models": models_payload,
+            "safety": resolved["safety"],
         },
     }
 
@@ -962,6 +983,7 @@ def _run_model_evaluation(args: tuple[Any, ...]) -> EvaluationResult:
         run_id,
         output_root,
         evaluation_retries,
+        condition,
     ) = args
 
     cfg = model_cfg
@@ -1029,6 +1051,7 @@ def _run_model_evaluation(args: tuple[Any, ...]) -> EvaluationResult:
                     judge_model=cfg["judge_model"],
                     judge_api_base=cfg["judge_api_base"],
                     judge_api_key=cfg["judge_api_key"],
+                    condition=condition,
                     emit=emit_event,
                 )
 
@@ -1344,6 +1367,7 @@ def main() -> None:
                 resolved["run_id"],
                 resolved["output_root"],
                 resolved["orchestration"]["evaluation_retries"],
+                resolved["safety"]["condition"],
             )
             for model in ready_models
         ]
