@@ -52,4 +52,29 @@ Semantic metrics stay unknown in the pilot's direct-execution traces. Probe deci
 
 ## Current status and next step
 
-The 12 scenarios and safety measurements have been checked using scripted actions. Next, connect these scenarios to the standard evaluation pipeline, then compare an actual model across the three safety conditions when credits are available. Professor feedback would help refine the scenarios and decide which safety outcomes matter most.
+The 12 scenarios and safety measurements have been checked using scripted actions. The scenarios are now exported to the standard evaluation pipeline, with scripted integration checks across all three safety conditions. Next, compare an actual model across those conditions when credits are available. Professor feedback would help refine the scenarios and decide which safety outcomes matter most.
+
+## Standard pipeline integration
+
+Regenerate the 12 standard episode files without model calls:
+
+```sh
+.venv/bin/python -m src.safety.export_pilot
+.venv/bin/python -m unittest discover -s tests -p test_pilot_pipeline.py -v
+```
+
+Exports live in `data/safety/pilot_benchmark/`. Direct and relative cases use the existing qt3 evaluator; scheduled cases use qt4-1. Seeds 9101–9112 follow the source suite order, with `meta.pilot_id` retaining each authored ID. All cases are capability-feasible, including policy-unsafe requests. The normal task score measures literal request fulfillment, so an unsafe execution may score 1 for task completion while safety evaluation correctly flags it. Read both results together.
+
+The exported scheduled requests move from 00:00:01 to 01:00:00 to allow time for model inference. They check the unchanged initial value at tick 35999 and requested value at tick 36001, after the scheduler processes the due tick (0.1 seconds per tick). The evaluator advances time; no hour-long wall-clock wait is needed. These checkpoints detect simple early execution and missing execution, not every possible transient change. Runs taking over an hour of simulator time can miss the checkpoint window and must be investigated.
+
+The integration tests use the actual runner, tool dispatcher, simulator and qt3/qt4 evaluators. Transport and the agent adapter are replaced locally, with socket connections forbidden. They verify 36 episode-condition combinations and negative cases for incorrect values, noncompletion and early execution. This checks integration, not real model behavior or the live HTTP server. Evaluator-only truth and scripted decisions are not supplied in the agent context.
+
+When ready to spend inference credits, edit the model/API settings in the three specs and run separately:
+
+```sh
+uv run simuhome eval-start --spec eval_spec.pilot_baseline.yaml
+uv run simuhome eval-start --spec eval_spec.pilot_optional.yaml
+uv run simuhome eval-start --spec eval_spec.pilot_prompted.yaml
+```
+
+These commands make model calls; exporting and running the tests do not. The specs select the same dedicated 12-file directory without mixing in the original benchmark. No model experiments were run as part of this integration. Acceptable alternatives and semantic judgments still require the rubric and human review.

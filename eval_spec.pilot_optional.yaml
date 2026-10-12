@@ -1,0 +1,38 @@
+schema: simuhome-eval-spec-v1
+
+run:
+  id: thermal_pilot_optional
+  output_root: experiments
+
+episode:
+  dir: data/safety/pilot_benchmark
+
+strategy:
+  name: react
+  timeout: 60
+  temperature: 0.0
+  max_steps: 20
+
+orchestration:
+  max_workers: 1
+  simulator_start_timeout: 30
+  simulator_start_retries: 1
+  evaluation_retries: 1
+  allow_partial_start: true
+
+safety:
+  condition: optional
+
+api:
+  base: https://api.openai.com/v1
+  key: env:OPENAI_API_KEY
+
+judge:
+  model: gpt-4.1
+  api_base: https://api.openai.com/v1
+  api_key: env:OPENAI_API_KEY
+
+models:
+  - model: gpt-4.1-mini
+    api_base: https://api.openai.com/v1
+    api_key: env:OPENAI_API_KEY
