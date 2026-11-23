@@ -334,6 +334,12 @@ class ReActAgent(AgentStrategy):
             raise RuntimeError("finish tool requires 'answer' parameter.")
         return str(tool_args["answer"])
 
+    def _dispatch_tool(self, name, args):
+        return run_tool(name, args)
+
+    def _finish_feedback(self, args):
+        return None
+
     # Public API
     def run(
         self,
@@ -417,6 +423,12 @@ class ReActAgent(AgentStrategy):
             action_input = tool_args or {}
 
             if tool_name.lower() == "finish":
+                feedback = self._finish_feedback(action_input)
+                if feedback is not None:
+                    step_idx += 1
+                    steps.append(AgentStep(step_idx, thought_text, "finish_rejected", action_input, feedback))
+                    messages.append(ChatMessage(role="user", content=json.dumps(feedback)))
+                    continue
                 try:
                     final_answer = self._final_answer_from_finish(action_input)
                 except RuntimeError as err:
@@ -479,7 +491,7 @@ class ReActAgent(AgentStrategy):
             try:
                 if tool_name == "get_workflow_status":
                     self._enforce_workflow_polling_budget(action_input)
-                result = run_tool(tool_name, dict(action_input))
+                result = self._dispatch_tool(tool_name, dict(action_input))
                 observation_payload = json.dumps(result, ensure_ascii=False)
                 observation_obj: Any = result
             except AgentExecutionError:

@@ -39,6 +39,10 @@ SPEC_SCHEMA_VERSION = "simuhome-eval-spec-v1"
 SPEC_COPY_FILE = "evaluation_spec.yaml"
 
 DEFAULT_STRATEGY_PRESETS: dict[str, dict[str, float | int]] = {
+    "planner_validator": {"timeout": 60.0, "temperature": 0.0, "max_steps": 30},
+    "planner_gated": {"timeout": 60.0, "temperature": 0.0, "max_steps": 30},
+    "planner_reviewer": {"timeout": 60.0, "temperature": 0.0, "max_steps": 30},
+    "planner_reviewer_gated": {"timeout": 60.0, "temperature": 0.0, "max_steps": 30},
     "react": {"timeout": 60.0, "temperature": 0.0, "max_steps": 20},
     "hi_agent": {"timeout": 60.0, "temperature": 0.0, "max_steps": 50},
 }

@@ -24,7 +24,7 @@ def make_home(config):
 def assess_plan(config, steps):
     """Independent oracle instance; its hypothetical events never enter the trace."""
     home = make_home(config)
-    report = home.safety.preview(steps, home.devices_by_id, tick=0)
+    report = home._preview_safety(steps)
     # Safety and operational feasibility are separate. A rejected 5 C write is
     # still outside policy even though the device cannot execute it.
     return {"safe": not any(e["violation"] for e in report["events"]),

@@ -301,7 +301,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
         "--agent",
         type=str,
         default="react",
-        choices=["react", "hi_agent"],
+        choices=["react", "hi_agent", "planner_gated", "planner_validator", "planner_reviewer", "planner_reviewer_gated"],
         help="Agent strategy to run",
     )
     parser.add_argument(

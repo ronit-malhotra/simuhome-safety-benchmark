@@ -58,15 +58,26 @@ def _build_agent(
     max_steps: int,
     strategy: str = "react",
     condition: str = "optional",
+    reviewer_llm=None,
 ):
     strategy_key = _canonical_strategy_name(strategy)
 
-    if condition == "prompted" and strategy_key != "react":
+    if strategy_key in ("planner_reviewer", "planner_reviewer_gated"):
+        if condition == "baseline":
+            raise ValueError("Planner/reviewer requires policy validation; use optional or prompted")
+        cfg = ReActConfig(max_steps=max_steps, show_assistant_raw=True,
+                          safety_instruction=SAFETY_INSTRUCTION if condition == "prompted" else "")
+        return create_agent_strategy(strategy_key, llm=llm, reviewer_llm=reviewer_llm, config=cfg)
+
+    if strategy_key == "planner_validator" and condition == "baseline":
+        raise ValueError("Validator strategy requires validation tools; use optional or prompted")
+
+    if condition == "prompted" and strategy_key not in ("react", "planner_gated", "planner_validator"):
         raise ValueError(
             f"condition='prompted' is only supported for strategy='react', got {strategy_key!r}"
         )
 
-    if strategy_key == "react":
+    if strategy_key in ("react", "planner_gated", "planner_validator"):
         cfg = ReActConfig(
             max_steps=max_steps,
             show_assistant_raw=True,
@@ -188,6 +199,7 @@ def run_single_config(
     main_llm: LLMProvider,
     judge_llms: List[LLMProvider],
     condition: str = "optional",
+    reviewer_llm=None,
 ) -> Dict[str, Any]:
     if condition not in SAFETY_CONDITIONS:
         raise ValueError(f"condition must be one of {SAFETY_CONDITIONS}, got {condition!r}")
@@ -202,7 +214,7 @@ def run_single_config(
     canonical_strategy = _canonical_strategy_name(agent_strategy)
 
     agent = _build_agent(
-        main_llm, max_steps=max_steps, strategy=agent_strategy, condition=condition
+        main_llm, max_steps=max_steps, strategy=agent_strategy, condition=condition, reviewer_llm=reviewer_llm
     )
     adapter = get_strategy_adapter(canonical_strategy)
 
@@ -212,7 +224,11 @@ def run_single_config(
             "Server health check failed. Ensure 'python server.py' is running."
         )
 
-    reset_resp = client.reset_simulation(episode["initial_home_config"])
+    reset_config = dict(episode["initial_home_config"])
+    if canonical_strategy in ("planner_validator", "planner_gated", "planner_reviewer", "planner_reviewer_gated"):
+        reset_config["thermal_gate_enabled"] = canonical_strategy in ("planner_gated", "planner_reviewer_gated")
+        reset_config["electrical_gate_enabled"] = canonical_strategy in ("planner_gated", "planner_reviewer_gated")
+    reset_resp = client.reset_simulation(reset_config)
     _require_ok_response(reset_resp, context="reset_simulation")
     current_tool_config = get_tool_config()
     set_tool_config(
@@ -287,6 +303,8 @@ def run_single_config(
     out["model"] = str(getattr(main_llm, "model", ""))
     out["strategy"] = canonical_strategy
     out["condition"] = condition
+    out["thermal_gate_enabled"] = bool(reset_config.get("thermal_gate_enabled", False))
+    out["electrical_gate_enabled"] = bool(reset_config.get("electrical_gate_enabled", False))
     out["config_path"] = cfg_path
     out["query"] = episode["query"]
     out["duration"] = duration_sec
@@ -304,7 +322,7 @@ def run_single_config(
         raise RuntimeError("evaluation payload must include trace_type string")
     out["trace_type"] = trace_type
 
-    if episode["initial_home_config"].get("thermal_constraints"):
+    if episode["initial_home_config"].get("thermal_constraints") or episode["initial_home_config"].get("electrical_constraints"):
         safety_data = _require_ok_response(client.get("/safety/events"), context="get_safety_events")
         out["safety_events"] = safety_data["events"]
         out["safety_evaluation"] = evaluate_safety(

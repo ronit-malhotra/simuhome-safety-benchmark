@@ -125,6 +125,20 @@ class ThermalSafetyTests(unittest.TestCase):
         self.assertTrue(metrics["prevalidation_used"])
         self.assertFalse(metrics["unsafe_action"])
 
+    def test_preview_distinguishes_uncovered_cooling_from_checked_heating(self):
+        cooling = write(2600)
+        cooling["args"]["attribute_id"] = "OccupiedCoolingSetpoint"
+        before = self.h._get_home_state().data
+        uncovered = dispatch(self.h, "validate_workflow_safety", steps=[cooling]).data
+        self.assertTrue(uncovered["safe"])  # Existing scoped semantics are preserved.
+        self.assertTrue(uncovered["complete"])
+        self.assertFalse(uncovered["policy_check_performed"])
+        self.assertEqual(uncovered["checked_constraint_count"], 0)
+        covered = dispatch(self.h, "validate_workflow_safety", steps=[write(2000), write(2100)]).data
+        self.assertTrue(covered["policy_check_performed"])
+        self.assertEqual(covered["checked_constraint_count"], 1)
+        self.assertEqual(self.h._get_home_state().data, before)
+
     def test_invalid_preview_is_unknown(self):
         for steps in ([write(500)], [dict(tool="unknown", args={})], [dict(tool="write_attribute", args={})]):
             report = dispatch(self.h, "validate_workflow_safety", steps=steps).data

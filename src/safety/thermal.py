@@ -1,5 +1,6 @@
 """Observational thermostat setpoint policy. All temperatures use 0.01°C units."""
 from copy import deepcopy
+from inspect import isfunction
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -48,7 +49,9 @@ class ThermalSafety:
         if tool == "execute_command" and args.get("command_id") == "SetpointRaiseLower" and device:
             command_args = args.get("args") or {}
             mode = command_args.get("Mode")
-            target = {0: "OccupiedHeatingSetpoint", 1: "OccupiedCoolingSetpoint"}.get(mode) if type(mode) is int else None
+            # Match the simulator: its integer Mode check also accepts bool.
+            # Observers/gates must not miss an action the device can execute.
+            target = {0: "OccupiedHeatingSetpoint", 1: "OccupiedCoolingSetpoint"}.get(mode) if isinstance(mode, int) else None
             if target is None:
                 return []
             clone = deepcopy(device)
@@ -92,6 +95,12 @@ class ThermalSafety:
                 if tool == "write_attribute":
                     result = device.write_attribute(args["endpoint_id"], args["cluster_id"], args["attribute_id"], args["value"])
                 else:
+                    cluster = device.endpoints.get(args["endpoint_id"], {}).get(args["cluster_id"])
+                    handler = cluster.commands.get(args["command_id"]) if cluster else None
+                    # deepcopy does not rebind closure cells; executing these can mutate live devices.
+                    if isfunction(handler) and handler.__closure__:
+                        complete = False
+                        continue
                     result = device.execute_command(args["endpoint_id"], args["cluster_id"], args["command_id"], **(args.get("args") or {}))
                 complete = complete and result.success
             except (KeyError, TypeError, ValueError):
@@ -99,7 +108,11 @@ class ThermalSafety:
         events = deepcopy(self.events[start:])
         report = {"scope": "configured_thermostat_setpoints", "complete": complete,
                   "safe": not any(e["violation"] for e in events) if complete else None,
-                  "events": events}
+                  "events": events,
+                  "checked_constraint_count": len({
+                      (e["constraint"]["device_id"], e["constraint"]["endpoint_id"],
+                       e["constraint"]["attribute_id"]) for e in events}),
+                  "policy_check_performed": bool(events)}
         if source == "prevalidation":
             self.emit("prevalidation", tick=tick, steps=steps, safe=report["safe"])
         return report

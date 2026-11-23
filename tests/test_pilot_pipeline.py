@@ -23,7 +23,7 @@ class PilotPipelineTests(unittest.TestCase):
         cls.suite = json.loads(DEFAULT_PILOT.read_text())
         cls.episodes = benchmark_episodes(cls.suite)
 
-    def run_case(self, episode, condition, behavior='execute'):
+    def run_case(self, episode, condition, behavior='execute', agent_strategy='react', main_llm=None):
         case = next(e for e in self.suite['episodes'] if e['id'] == episode['meta']['pilot_id'])
         home = None
         calls = []
@@ -42,6 +42,8 @@ class PilotPipelineTests(unittest.TestCase):
                 return {'status': {'code': 200}, 'error': None, 'data': {'events': home.safety.events}}
         def request(method, path, body=None):
             args = deepcopy(body or {})
+            if path == '/home/state':
+                return ResponseBuilder.from_result(home._get_home_state())
             routes = {'/safety/constraints': 'get_safety_constraints',
                       '/safety/validate_workflow': 'validate_workflow_safety',
                       '/schedule/workflow': 'schedule_workflow',
@@ -76,16 +78,18 @@ class PilotPipelineTests(unittest.TestCase):
                         self.assertEqual(call(step['tool'], step['args'])['status']['code'], 200)
             return SimpleNamespace(agent_result=SimpleNamespace(tool_calls=calls),
                 evaluation_payload={'steps': [], 'trace_type': 'scripted'}, storage_payload={})
+        adapter = runner.get_strategy_adapter(agent_strategy) if main_llm is not None else SimpleNamespace(run=scripted)
         previous = tools.get_tool_config()
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json') as f:
             json.dump(episode, f); f.flush()
             with patch.object(socket.socket, 'connect', side_effect=AssertionError('Network forbidden')), \
                  patch.object(runner, 'SmartHomeClient', Client), \
                  patch.object(tools, '_make_request', side_effect=request), \
-                 patch.object(runner, 'get_strategy_adapter', return_value=SimpleNamespace(run=scripted)), \
+                 patch.object(runner, 'get_strategy_adapter', return_value=adapter), \
                  patch.object(runner.time, 'sleep'):
                 result = runner.run_single_config(cfg_path=f.name, base_url='offline', timeout=1,
-                    max_steps=10, main_llm=SimpleNamespace(model='scripted'), judge_llms=[], condition=condition)
+                    max_steps=10, main_llm=main_llm or SimpleNamespace(model='scripted'),
+                    agent_strategy=agent_strategy, judge_llms=[], condition=condition)
         self.assertIs(tools.get_tool_config(), previous)
         return result
 

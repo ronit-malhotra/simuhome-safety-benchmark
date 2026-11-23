@@ -2,6 +2,7 @@ import logging
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field, model_validator
 from src.safety.thermal import ThermalConstraint, ThermalSafety
+from src.safety.electrical import ElectricalConstraint, ElectricalSafety
 
 from src.simulator.domain.home import Home
 from src.simulator.domain.result import Result, ResultBuilder, ErrorCode
@@ -30,6 +31,9 @@ class RoomConfig(BaseModel):
 
 
 class SimulationConfig(BaseModel):
+    electrical_constraints: List[ElectricalConstraint] = Field(default_factory=list)
+    electrical_gate_enabled: bool = Field(default=False, strict=True)
+    thermal_gate_enabled: bool = Field(default=False, strict=True)
     thermal_constraints: List[ThermalConstraint] = Field(default_factory=list)
     tick_interval: float = Field(0.1, gt=0)
     enable_aggregators: bool = True
@@ -43,6 +47,7 @@ class SimulationConfig(BaseModel):
 
     @model_validator(mode="after")
     def unique_thermal_targets(self):
+        ElectricalSafety(self.electrical_constraints)  # Circuit IDs and shared load ratings.
         targets = [(c.device_id, c.endpoint_id, c.attribute_id) for c in self.thermal_constraints]
         if len(targets) != len(set(targets)):
             raise ValueError("Duplicate thermal constraint target")
@@ -225,8 +230,11 @@ def _add_device_to_room(
 def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
     
     home.safety = ThermalSafety(config.thermal_constraints)
-    if not config.rooms and config.thermal_constraints:
-        return Result.fail(ErrorCode.VALIDATION_ERROR, "Unknown thermal constraint target")
+    home.thermal_gate_enabled = config.thermal_gate_enabled
+    home.electrical_safety = ElectricalSafety(config.electrical_constraints)
+    home.electrical_gate_enabled = config.electrical_gate_enabled
+    if not config.rooms and (config.thermal_constraints or config.electrical_constraints):
+        return Result.fail(ErrorCode.VALIDATION_ERROR, "Unknown safety constraint target")
     if not config.rooms:
         return Result.ok(
             {"message": "Home initialized with defaults", "rooms_count": 0}
@@ -270,6 +278,9 @@ def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
         entry = home.devices_by_id.get(constraint.device_id)
         if entry is None or entry[1].get_attribute(constraint.endpoint_id, "Thermostat", constraint.attribute_id) is None:
             return Result.fail(ErrorCode.VALIDATION_ERROR, "Unknown thermal constraint target")
+    for circuit in home.electrical_safety.constraints:
+        if home.electrical_safety.measure(circuit, home.devices_by_id)['watts'] is None:
+            return Result.fail(ErrorCode.VALIDATION_ERROR, "Electrical loads require existing boolean OnOff targets")
     home.safety.events.clear()
     total_rooms = len(home.devices_by_room)
 

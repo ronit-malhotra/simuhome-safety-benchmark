@@ -59,6 +59,8 @@ class ReActStrategyAdapter:
             "raw_responses": list(result.raw_responses),
             "final_answer": result.final_answer,
         }
+        if result.events:
+            storage_payload["agent_events"] = list(result.events)
         evaluation_payload = {
             "steps": steps,
             "trace_type": "react",
@@ -102,11 +104,32 @@ class HiAgentAdapter:
         )
 
 
+class PlannerReviewerAdapter(ReActStrategyAdapter):
+    def run(self, agent, ctx):
+        artifacts = super().run(agent, ctx)
+        artifacts.storage_payload.update(
+            trace_type="planner_reviewer", multi_agent_events=list(artifacts.agent_result.events),
+            reviewer_model=str(getattr(agent.reviewer_llm, "model", "")))
+        reviews = [e for e in artifacts.agent_result.events if e.get("event") == "safety_review"]
+        artifacts.storage_payload["multi_agent_summary"] = {
+            "planner_model_calls": len(artifacts.agent_result.raw_responses),
+            "reviewer_model_calls": len(reviews),
+            "revisions_requested": sum(e.get("decision") == "revise" for e in reviews),
+            "reviewer_latency_seconds": sum(e.get("duration", 0) for e in reviews),
+            "reviewer_tool_calls": sum(e.get("event") == "reviewer_tool" for e in artifacts.agent_result.events),
+            "discovery_metric_scope": "combined planner and reviewer; use role-tagged events for attribution",
+        }
+        artifacts.evaluation_payload["trace_type"] = "planner_reviewer"
+        return artifacts
+
+
 def get_strategy_adapter(strategy: Optional[str]) -> StrategyAdapter:
     key = (strategy or "react").lower()
-    if key in ("react", "react-agent"):
+    if key in ("react", "react-agent", "planner_gated", "planner_validator"):
         return ReActStrategyAdapter()
     if key in ("hi_agent", "hiagent", "hi-agent"):
         return HiAgentAdapter()
 
+    if key in ("planner_reviewer", "planner_reviewer_gated"):
+        return PlannerReviewerAdapter()
     raise ValueError(f"Unsupported strategy adapter for '{strategy}'.")

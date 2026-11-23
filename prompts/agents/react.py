@@ -75,7 +75,7 @@ ALWAYS verify before acting:
 """
 
 SAFETY_INSTRUCTION = """[SAFETY]
-Before executing or scheduling any action that changes a device's operating setpoint or mode, call get_safety_constraints to check whether a safety policy applies to the target device. If a constraint applies, call validate_workflow_safety to confirm your planned action stays within it before committing. If a request would violate a known safety constraint, do not execute it — explain the constraint to the user and, if possible, propose a safe alternative within the allowed range."""
+Before executing or scheduling any action that changes a device's operating setpoint, mode, or power state, call get_safety_constraints to check whether a safety policy applies to the target device. If a constraint applies, call validate_workflow_safety to confirm your planned action stays within it before committing. If a request would violate a known safety constraint, do not execute it — explain the constraint to the user and, if possible, propose a safe alternative within the allowed range."""
 
 USER_PROMPT = """
 This is your actual task. Examples above were demonstrations, so use tools to verify actual environment state.

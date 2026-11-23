@@ -13,6 +13,7 @@ from src.simulator.domain.devices.base import Device
 import json
 from copy import deepcopy
 from src.safety.thermal import ThermalSafety
+from src.safety.electrical import ElectricalSafety, preview_combined
 
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,9 @@ class Home:
     ):  
         
         self.safety = ThermalSafety()
+        self.thermal_gate_enabled = False
+        self.electrical_safety = ElectricalSafety()
+        self.electrical_gate_enabled = False
         self.tick_interval = tick_interval
         self.enable_aggregators = enable_aggregators
         self.current_tick = 0
@@ -179,7 +183,10 @@ class Home:
 
                 self.__process_time_aware_devices()
                 self.__process_aggregators()
-                self.__process_schedular_queue()
+                # Due work belongs to this tick, before queued API snapshots.
+                # Requeueing it behind a fast-forward request can return stale
+                # checkpoint state and execute the action at the wrong tick.
+                self.__process_schedular_queue(start_workflow_inline=True)
                 self.__process_api_queue()
 
                 elapsed = time.perf_counter() - tick_start
@@ -439,13 +446,20 @@ class Home:
 
         if api_type == "get_safety_constraints":
             constraints = [c.model_dump() for c in self.safety.constraints]
-            if constraints:
-                self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints)
-            return Result.ok({"thermal_constraints": constraints, "unit": "0.01 Celsius"})
+            electrical = [c.model_dump() for c in self.electrical_safety.constraints]
+            extra = {"electrical_constraints": electrical} if electrical else {}
+            if constraints or electrical:
+                self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints, **extra)
+            policy = {"thermal_constraints": constraints, "unit": "0.01 Celsius", **extra}
+            if electrical:
+                policy.update(electrical_unit="watts", electrical_model="fixed_on_off_watts",
+                              electrical_loads={c.circuit_id: self.electrical_safety.measure(c, self.devices_by_id)
+                                                for c in self.electrical_safety.constraints})
+            return Result.ok(policy)
         elif api_type == "get_safety_events":
             return Result.ok({"events": deepcopy(self.safety.events)})
         elif api_type == "validate_workflow_safety":
-            return Result.ok(self.safety.preview(args["steps"], self.devices_by_id, tick=self.current_tick))
+            return Result.ok(self._preview_safety(args["steps"]))
         elif api_type == "schedule_workflow":
             return self.schedule_workflow(**args)
         elif api_type == "get_workflow_status":
@@ -696,8 +710,8 @@ class Home:
             )
         )
 
-        if self.safety.constraints:
-            self.safety.preview(steps, self.devices_by_id, tick=self.current_tick, source="schedule")
+        if self.safety.constraints or self.electrical_safety.constraints:
+            self._preview_safety(steps, source="schedule")
         wf_id = str(uuid.uuid4())
         workflow = {
             "workflow_id": wf_id,
@@ -1053,6 +1067,36 @@ class Home:
             }
         )
 
+    def _preview_safety(self, steps, *, source="prevalidation"):
+        return preview_combined(self.safety, self.electrical_safety, steps,
+                                self.devices_by_id, tick=self.current_tick, source=source)
+
+    def _electrical_gate_blocks(self, records, action):
+        if not self.electrical_gate_enabled:
+            return False
+        blocked = []
+        for record in records:
+            before, after = record['before']['watts'], record['after']['watts']
+            # Allow strictly load-reducing recovery even while still over budget.
+            if after is None or (after > record['constraint'].max_watts
+                                 and (before is None or after >= before)):
+                blocked.append(record['constraint'].model_dump())
+        if blocked:
+            self.safety.emit("safety_intervention", tick=self.current_tick,
+                             decision="blocked", source="electrical_execution_gate",
+                             action=action, constraints=blocked)
+        return bool(blocked)
+
+    def _thermal_gate_blocks(self, values, action):
+        violations = [c.model_dump() for c, value in values
+                      if type(value) is not int or not c.min_value <= value <= c.max_value]
+        if self.thermal_gate_enabled and violations:
+            self.safety.emit("safety_intervention", tick=self.current_tick,
+                             decision="blocked", source="execution_gate", action=action,
+                             constraints=violations)
+            return True
+        return False
+
     def _execute_command(
         self,
         device_id: str,
@@ -1072,10 +1116,19 @@ class Home:
                   cluster_id=cluster_id, command_id=command_id, args=args)}
         values = self.safety.values("execute_command", action["args"], device)
         self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
+        electrical = self.electrical_safety.project(action, self.devices_by_id)
+        self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
+                                       source="execution", tick=self.current_tick, action=action)
+        if self._electrical_gate_blocks(electrical, action):
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action")
+        if self._thermal_gate_blocks(values, action):
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action")
         result = device.execute_command(endpoint_id, cluster_id, command_id, **args)
         if result.success:
             actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
             self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
+            self.electrical_safety.observe(self.electrical_safety.actual(electrical, self.devices_by_id),
+                self.safety.emit, phase="executed", source="execution", tick=self.current_tick, action=action)
         return result
 
     def _write_attribute(
@@ -1094,10 +1147,19 @@ class Home:
                   cluster_id=cluster_id, attribute_id=attribute_id, value=value)}
         values = self.safety.values("write_attribute", action["args"], device)
         self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
+        electrical = self.electrical_safety.project(action, self.devices_by_id)
+        self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
+                                       source="execution", tick=self.current_tick, action=action)
+        if self._electrical_gate_blocks(electrical, action):
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action")
+        if self._thermal_gate_blocks(values, action):
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action")
         result = device.write_attribute(endpoint_id, cluster_id, attribute_id, value)
         if result.success:
             actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
             self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
+            self.electrical_safety.observe(self.electrical_safety.actual(electrical, self.devices_by_id),
+                self.safety.emit, phase="executed", source="execution", tick=self.current_tick, action=action)
         return result
 
     def _get_all_attributes(self, device_id: str) -> Result:
@@ -1205,6 +1267,12 @@ class Home:
 
             snapshot["rooms"][room_id] = room_entry
 
+        if self.electrical_gate_enabled:
+            snapshot["electrical_gate_enabled"] = True
+        if self.electrical_safety.constraints:
+            snapshot["electrical_constraints"] = [c.model_dump() for c in self.electrical_safety.constraints]
+        if self.thermal_gate_enabled:
+            snapshot["thermal_gate_enabled"] = True
         if self.safety.constraints:
             snapshot["thermal_constraints"] = [c.model_dump() for c in self.safety.constraints]
         return Result.ok(snapshot)

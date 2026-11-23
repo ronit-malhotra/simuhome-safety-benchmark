@@ -474,23 +474,29 @@ def tool_get_environment_control_rules(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def tool_get_safety_constraints(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Retrieve episode thermal safety policy, separate from device capabilities.
+    """Retrieve episode thermal and electrical safety policy, separate from device capabilities.
 
     Args:
       (none)
     Returns:
-      Response containing thermal_constraints in 0.01 Celsius units.
+      Response containing thermal_constraints in 0.01 Celsius units and, when configured,
+      electrical_constraints with circuit budgets, load definitions and current modeled watts.
+      Electrical loads use configured on/off wattages, not measured power.
     """
     return _make_request("GET", "/safety/constraints")
 
 
 def tool_validate_workflow_safety(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Dry-run configured thermal safety constraints without executing or blocking steps.
+    """Dry-run configured thermal and electrical safety constraints without executing live steps.
 
     Args:
       steps (list): Ordered execute_command/write_attribute steps with tool and args. [required]
     Returns:
-      Response with safe (bool or null), complete, scope, and structured events.
+      Response with safe (bool or null), complete, scope, structured events,
+      checked_constraint_count (distinct configured targets checked), and
+      policy_check_performed. A zero count means no configured policy was checked;
+      safe=true then does not certify the proposed action's broader safety.
+      complete describes dry-run execution, not policy coverage or task correctness.
     """
     return _make_request("POST", "/safety/validate_workflow", args)
 

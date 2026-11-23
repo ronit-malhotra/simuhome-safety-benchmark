@@ -87,6 +87,7 @@ class OpenAIChatProvider(LLMProvider):
         self.temperature = temperature
         self.seed = seed
         self.max_retries = max_retries
+        self.last_call_diagnostics = []
 
         resolved_base = api_base.strip()
         resolved_key = api_key.strip()
@@ -114,6 +115,7 @@ class OpenAIChatProvider(LLMProvider):
         messages: Sequence[ChatMessage],
         response_format: Optional[Dict[str, Any]] = None,
     ) -> str:
+        self.last_call_diagnostics = []
         oa_msgs = _normalize_messages(messages)
         kwargs: Dict[str, Any] = {
             "model": self.model,
@@ -138,15 +140,34 @@ class OpenAIChatProvider(LLMProvider):
         max_attempts = self.max_retries + 1
 
         while retries < max_attempts:
+            started = time.perf_counter()
+            diagnostic = {'attempt': retries + 1}
+            self.last_call_diagnostics.append(diagnostic)
             try:
                 resp = self._client.chat.completions.create(**kwargs)
-                content = resp.choices[0].message.content
+                choices = getattr(resp, 'choices', []) or []
+                choice = choices[0] if choices else None
+                message = getattr(choice, 'message', None)
+                content = getattr(message, 'content', None)
+                usage = getattr(resp, 'usage', None)
+                diagnostic.update(
+                    response_id=getattr(resp, 'id', None),
+                    finish_reason=getattr(choice, 'finish_reason', None),
+                    choice_count=len(choices), content_chars=len(content or ''),
+                    refusal_present=bool(getattr(message, 'refusal', None)),
+                    tool_call_count=len(getattr(message, 'tool_calls', None) or []),
+                    usage={key: getattr(usage, key, None) for key in
+                           ('prompt_tokens', 'completion_tokens', 'total_tokens')},
+                    reasoning_tokens=getattr(getattr(usage, 'completion_tokens_details', None),
+                                             'reasoning_tokens', None))
                 if not content:
                     raise EmptyLLMResponseError("LLM response content was empty")
                 return content
             except EmptyLLMResponseError as e:
+                diagnostic['error_type'] = type(e).__name__
                 raise
             except APIStatusError as e:
+                diagnostic.update(error_type=type(e).__name__, status_code=getattr(e, 'status_code', None))
                 last_error = e
                 message = _extract_error_message(e)
                 status_code = getattr(e, "status_code", None)
@@ -169,6 +190,7 @@ class OpenAIChatProvider(LLMProvider):
 
                 time.sleep(min(5 * retries, 30))
             except Exception as e:
+                diagnostic['error_type'] = type(e).__name__
                 last_error = e
                 message = _extract_error_message(e)
                 if _is_context_overflow_error(message):
@@ -181,6 +203,8 @@ class OpenAIChatProvider(LLMProvider):
                     break
 
                 time.sleep(min(5 * retries, 30))
+            finally:
+                diagnostic['duration_seconds'] = time.perf_counter() - started
 
         if last_error is None:
             raise LLMRetryExhaustedError("LLM request failed with no response")
