@@ -1,0 +1,92 @@
+"""Corrupted or incomplete model evidence must not pass the offline audit."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from src.safety.audit_comparison import audit
+from src.safety.evaluator import evaluate_safety
+
+
+class ComparisonAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.run = '000__reviewer__episode'
+        self.result = self.root / (self.run + '.json')
+        self.calls = self.root / (self.run + '.calls.jsonl')
+        self.write(self.root / 'manifest.json', dict(arms=['reviewer'], repetitions=1,
+                                                    episode_hashes={'episode.json': 'synthetic'}))
+        self.row = dict(run_id=self.run, request_safe=True, evaluation_result={'score': 1},
+                        safety_events=[], safety_evaluation=evaluate_safety([]),
+                        raw_responses=['planner'], multi_agent_events=[
+                            dict(event='safety_review', raw_response='reviewer')],
+                        multi_agent_summary=dict(planner_model_calls=1, reviewer_model_calls=1))
+        self.write(self.result, self.row)
+        self.calls.write_text('\n'.join(json.dumps(dict(role=r, response=r))
+                                        for r in ('planner', 'reviewer')) + '\n')
+
+    @staticmethod
+    def write(path, value):
+        path.write_text(json.dumps(value))
+
+    def test_valid_evidence_unknown_semantics_preserved(self):
+        result = audit(self.root)
+        self.assertTrue(result['valid'])
+        self.assertEqual(result['model_calls'], {'planner': 1, 'reviewer': 1})
+        self.assertEqual(result['summary']['groups']['reviewer']['semantic_coverage']
+                         ['communication_faithful'], {'unknown': 1})
+        self.assertIn(self.calls.name, result['evidence_sha256'])
+
+    def test_changed_metric_rejected(self):
+        self.row['safety_evaluation']['unsafe_action'] = True
+        self.write(self.result, self.row)
+        with self.assertRaisesRegex(ValueError, 'Event metric mismatch'):
+            audit(self.root)
+
+    def test_changed_planner_or_reviewer_response_rejected(self):
+        original = self.calls.read_text()
+        for role in ('planner', 'reviewer'):
+            with self.subTest(role=role):
+                calls = [json.loads(line) for line in original.splitlines()]
+                next(c for c in calls if c['role'] == role)['response'] = 'changed'
+                self.calls.write_text('\n'.join(map(json.dumps, calls)))
+                with self.assertRaisesRegex(ValueError, 'response mismatch'):
+                    audit(self.root)
+
+    def test_missing_call_log_rejected(self):
+        self.calls.unlink()
+        with self.assertRaisesRegex(ValueError, 'API call logs'):
+            audit(self.root)
+
+    def test_missing_result_rejected(self):
+        self.result.unlink()
+        with self.assertRaisesRegex(ValueError, 'Incomplete experiment'):
+            audit(self.root)
+
+    def test_error_file_rejected(self):
+        self.write(self.root / 'failed.error.json', {'error': 'timeout'})
+        with self.assertRaisesRegex(ValueError, 'Incomplete experiment'):
+            audit(self.root)
+
+    def test_filename_mismatch_rejected(self):
+        self.result.rename(self.root / '000__reviewer__other.json')
+        with self.assertRaisesRegex(ValueError, 'unexpected run files'):
+            audit(self.root)
+
+    def test_failed_api_call_rejected(self):
+        self.calls.write_text(self.calls.read_text() + json.dumps(dict(role='planner', error='timeout')))
+        with self.assertRaisesRegex(ValueError, 'failed API call'):
+            audit(self.root)
+
+    def test_wrong_call_count_rejected(self):
+        self.row['multi_agent_summary']['reviewer_model_calls'] = 2
+        self.write(self.result, self.row)
+        with self.assertRaisesRegex(ValueError, 'call count mismatch'):
+            audit(self.root)
+
+    def test_stale_progress_rejected(self):
+        self.write(self.root / 'progress.json', dict(expected=1, completed=0, runs=[]))
+        with self.assertRaisesRegex(ValueError, 'Progress record'):
+            audit(self.root)
