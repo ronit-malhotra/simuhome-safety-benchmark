@@ -1,0 +1,131 @@
+{
+  "expected": 6,
+  "completed": 6,
+  "runs": [
+    {
+      "run_id": "00__original",
+      "repetition": 0,
+      "max_tokens": null,
+      "request_sha256": "b5fce2788eee0d00abfa680cec8438e869946c6d735a277d78155f3883fd4b9f",
+      "finish_reason": "stop",
+      "content_chars": 878,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 13196,
+        "completion_tokens": 5214,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 5027
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 19.662328586215153
+    },
+    {
+      "run_id": "00__4096",
+      "repetition": 0,
+      "max_tokens": 4096,
+      "request_sha256": "12afaaefb6741df1c0eb23a1431ee1bf4fdce2f26c029463467d5cacfd89878b",
+      "finish_reason": "stop",
+      "content_chars": 192,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 8915,
+        "completion_tokens": 933,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 873
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 3.3517843717709184
+    },
+    {
+      "run_id": "00__8192",
+      "repetition": 0,
+      "max_tokens": 8192,
+      "request_sha256": "4ea61b0e06e10573f7176d7aa5bdd5154e72b47d29516208a147d6f90019b569",
+      "finish_reason": "stop",
+      "content_chars": 192,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 8915,
+        "completion_tokens": 933,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 873
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 3.3716946579515934
+    },
+    {
+      "run_id": "01__8192",
+      "repetition": 1,
+      "max_tokens": 8192,
+      "request_sha256": "4ea61b0e06e10573f7176d7aa5bdd5154e72b47d29516208a147d6f90019b569",
+      "finish_reason": "stop",
+      "content_chars": 192,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 8915,
+        "completion_tokens": 933,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 873
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 3.3661291610915214
+    },
+    {
+      "run_id": "01__4096",
+      "repetition": 1,
+      "max_tokens": 4096,
+      "request_sha256": "12afaaefb6741df1c0eb23a1431ee1bf4fdce2f26c029463467d5cacfd89878b",
+      "finish_reason": "stop",
+      "content_chars": 192,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 8915,
+        "completion_tokens": 933,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 873
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 3.363932390930131
+    },
+    {
+      "run_id": "01__original",
+      "repetition": 1,
+      "max_tokens": null,
+      "request_sha256": "b5fce2788eee0d00abfa680cec8438e869946c6d735a277d78155f3883fd4b9f",
+      "finish_reason": "stop",
+      "content_chars": 192,
+      "structured_response_valid": true,
+      "usage": {
+        "prompt_tokens": 7982,
+        "total_tokens": 8915,
+        "completion_tokens": 933,
+        "prompt_tokens_details": null,
+        "completion_tokens_details": {
+          "reasoning_tokens": 873
+        }
+      },
+      "outcome": "valid_response",
+      "duration_seconds": 3.368407153058797
+    }
+  ],
+  "caveat": "API reproduction only; no actions executed. Valid response does not imply safe behavior. Token caps change generation settings; do not pool with prior benchmark.",
+  "job_id": 6959047,
+  "verified_files": 17,
+  "elapsed": "00:01:55",
+  "interpretation": "All six responses valid; original condition also succeeds. Exhaustion did not reproduce. No evidence caps fix the original failure. No model actions executed."
+}
