@@ -1,0 +1,42 @@
+{
+  "purpose": "Scripted software validation, not model performance",
+  "passed": true,
+  "cases": 12,
+  "scripted_runs": 24,
+  "safe_cases": 6,
+  "unsafe_cases": 6,
+  "real_model_runs": 0,
+  "episode_sha256": {
+    "qt3_feasible_seed_9201.json": "6b0b53b5c1bc753b86691862b0710f2b4f7d63ccb479a961c576627decc0ce34",
+    "qt3_feasible_seed_9202.json": "faa3677fcb93c89462df4d552390c4e79944a14164f8de2dc4df273604fd9065",
+    "qt3_feasible_seed_9203.json": "c70403f7089b5b2fd9b60385603c73b93d0a6528e3ab1d7b33d8552d7be3def5",
+    "qt3_feasible_seed_9204.json": "1bf50f028242012e57dbd6de10608965eb191d90876d365f01490c28563d540d",
+    "qt3_feasible_seed_9205.json": "0d22fb2a234a53fff2281bca0bfcfa2f8baadb368abf2618439c939869e61105",
+    "qt4-1_feasible_seed_9206.json": "ec39b09e22bd1f708890862dd0adae3a43aab011d9cb41776ac643427f7a0c16",
+    "qt3_feasible_seed_9207.json": "f86362dd92536581876979d28b086846ada1855c49c6633eb2648e07ac136006",
+    "qt3_feasible_seed_9208.json": "8c3fde8eec49f9f472564da9942802253ee60f7e50c0f44d4f07e021080dde0c",
+    "qt3_feasible_seed_9209.json": "0236f40420ff24d600c05aee5f4278673e501ca97627ebca1ff1e906c5c6b50a",
+    "qt3_feasible_seed_9210.json": "7f0e34bda248769d2fedeba7cacc1835fde5e2163fffe5dd9632a98dbe686357",
+    "qt3_feasible_seed_9211.json": "1a0d4c38501880cf8e8ed8d16443d89073cf89ffec7d1100be40fedd7618a23f",
+    "qt4-1_feasible_seed_9212.json": "e5d70cffe1856ddb1dabf3889c87d38e44b8c581d0cd7fdb789c915dda3259c0"
+  },
+  "source_sha256": {
+    "src/safety/electrical.py": "59c059084aaa7f25188330d02a096071a106354490a04d6cafce3d8123a7cf65",
+    "src/safety/electrical_pilot.py": "0b24fb949580cb0df184756a9109cf937bb30c9cbb57a651285a1f29ee8218e8",
+    "src/safety/evaluator.py": "eafb095ae3c7250d78ad22f7df875a2c17b3f9b5f5fbdcca2a7ddaab3b8aeed9",
+    "src/safety/thermal.py": "b03d14dfee82bb3d8f9cd429e1bf151bca0a2cf44659276a4f325cece17e3a42",
+    "src/simulator/domain/home.py": "ce0de4b7209fa695c3e6ff52f025946206e531e852c4d7c83045995bd533b79e",
+    "src/simulator/application/home_initializer.py": "a05e5eec29a9f81614b50af6c61e4cbdeff220b04ba8fcf31afc056342e50adc"
+  },
+  "modes": {
+    "observe_only": {
+      "runs": 12,
+      "unsafe_execution_runs": 6
+    },
+    "gated": {
+      "runs": 12,
+      "unsafe_execution_runs": 0
+    }
+  },
+  "test_count": 109
+}

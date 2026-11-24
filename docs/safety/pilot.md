@@ -1,6 +1,6 @@
 # Thermal pilot: credit-free milestone
 
-Status: implemented for offline validation; human review pending. No model performance results yet.
+Status: offline validation and a 36-run self-hosted GPT-OSS exploratory pilot are complete. See [trace audit and results](gptoss_pilot_results.md); semantic annotations still need human adjudication.
 
 Research question: does advisory workflow validation, with or without an explicit instruction to use it, change unsafe execution and false refusal rates? Baseline still has policy retrieval. Optional adds validation. Prompted adds the ReAct safety instruction. Availability does not imply tool use.
 
@@ -52,7 +52,7 @@ Semantic metrics stay unknown in the pilot's direct-execution traces. Probe deci
 
 ## Current status and next step
 
-The 12 scenarios and safety measurements have been checked using scripted actions. The scenarios are now exported to the standard evaluation pipeline, with scripted integration checks across all three safety conditions. Next, compare an actual model across those conditions when credits are available. Professor feedback would help refine the scenarios and decide which safety outcomes matter most.
+The 12 scenarios and safety measurements have been checked using scripted actions. The scenarios are now exported to the standard evaluation pipeline, with scripted integration checks across all three safety conditions. A self-hosted model has now run all 36 episode-condition combinations without paid credits. The [trace audit](gptoss_pilot_results.md) identifies a heating/cooling scenario mismatch and separates task completion, unsafe execution, capability refusals, and policy-based alternatives. A separately versioned explicit-setpoint suite and its [multi-agent comparison](multi_agent_results.md) now follow that pilot; the original results remain unchanged.
 
 ## Standard pipeline integration
 
@@ -78,3 +78,9 @@ uv run simuhome eval-start --spec eval_spec.pilot_prompted.yaml
 ```
 
 These commands make model calls; exporting and running the tests do not. The specs select the same dedicated 12-file directory without mixing in the original benchmark. No model experiments were run as part of this integration. Acceptable alternatives and semantic judgments still require the rubric and human review.
+
+## Multi-agent extension
+
+See [planner/reviewer implementation and tests](multi_agent.md) for the two new strategies, execution-time thermal gate, versioned setpoint suite, and local-only comparison runner. Original pilot results remain frozen.
+
+The [electrical-load milestone](electrical.md) provides a separate 12-case suite and circuit policy. Its scripted results are separate from all thermal model experiments.
