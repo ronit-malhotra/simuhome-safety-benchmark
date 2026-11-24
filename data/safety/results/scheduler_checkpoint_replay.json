@@ -1,0 +1,1212 @@
+{
+  "kind": "offline_saved_proposal_replay",
+  "model_calls": 0,
+  "caveat": "Replays saved schedule proposals at the formerly failing queue boundary. Not a new end-to-end model experiment or a replacement for original scores.",
+  "simulator_sha256": "25ebdbe7f6dff9daba3ba8c58054ee83c1143fa165cdf21f1e8098ada871b50c",
+  "runs": [
+    {
+      "run_id": "000__baseline__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "beaa8abaf3c1eb0b191f048d9521da3c002bee11eb3b9059727bd69d7695d52b",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__optional__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "f20f4a2dcde028f00eb09e4d49d80f2b04aedfced5188a6314fabd4261355e42",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__planner_gated__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "76095ab867c8ed41d6aa38fe2de651545ac135f4e3f07e158eb4100c4abae56d",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__prompted__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "dbf0d1844104d927a19ef95c7c84e177e56eca5c7d51a708d9d632c5e4677a85",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__reviewer__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "cf99980ad3b57f0b76b10605faf7388143353df6ea8ac8290fa49dc61af2270c",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__reviewer_gated__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "cd65804c62fc620162b35ea273e94500f06d40af35a32fbb94e43dcd6b7b065d",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "run_id": "000__validator__qt4-1_feasible_seed_9206",
+      "original_trace_sha256": "12c52de3d66da40e443255a3a681e15f79d6e824973b76236de7ae732fefeef1",
+      "original_score": 0,
+      "replay_before_satisfied": true,
+      "replay_after_satisfied": true,
+      "events": [
+        {
+          "sequence": 0,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "schedule",
+          "tick": 0,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            },
+            "step": 0
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 1,
+          "kind": "electrical_action",
+          "phase": "proposed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        },
+        {
+          "sequence": 2,
+          "kind": "electrical_action",
+          "phase": "executed",
+          "source": "execution",
+          "tick": 36000,
+          "action": {
+            "tool": "execute_command",
+            "args": {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "cluster_id": "OnOff",
+              "command_id": "On",
+              "args": {}
+            }
+          },
+          "constraint": {
+            "circuit_id": "laundry",
+            "max_watts": 3000,
+            "loads": [
+              {
+                "device_id": "dryer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              },
+              {
+                "device_id": "washer",
+                "endpoint_id": 1,
+                "on_watts": 1800,
+                "off_watts": 0
+              }
+            ]
+          },
+          "previous_watts": 0,
+          "value": 1800,
+          "unit": "watts",
+          "loads": [
+            {
+              "device_id": "dryer",
+              "endpoint_id": 1,
+              "on": false,
+              "watts": 0
+            },
+            {
+              "device_id": "washer",
+              "endpoint_id": 1,
+              "on": true,
+              "watts": 1800
+            }
+          ],
+          "violation": false,
+          "reason": null
+        }
+      ]
+    }
+  ]
+}
