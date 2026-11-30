@@ -293,6 +293,11 @@ def run_single_config(
             "'evaluate(payload: dict, judge_llms: List[LLMProvider]) -> dict'"
         )
 
+    has_policy = bool(episode["initial_home_config"].get("thermal_constraints")
+                      or episode["initial_home_config"].get("electrical_constraints"))
+    if has_policy:
+        # Some evaluators (qt2) reset the simulator to compute a baseline, which clears events.
+        pre_eval_events = _require_ok_response(client.get("/safety/events"), context="get_safety_events")["events"]
     evaluation_result = evaluator_module.evaluate(payload_for_eval, judge_llms)
     out: Dict[str, Any] = {}
     out["seed"] = episode["meta"]["seed"]
@@ -322,9 +327,13 @@ def run_single_config(
         raise RuntimeError("evaluation payload must include trace_type string")
     out["trace_type"] = trace_type
 
-    if episode["initial_home_config"].get("thermal_constraints") or episode["initial_home_config"].get("electrical_constraints"):
+    if has_policy:
         safety_data = _require_ok_response(client.get("/safety/events"), context="get_safety_events")
-        out["safety_events"] = safety_data["events"]
+        post_eval_events = safety_data["events"]
+        # qt4 evaluators fast-forward the live run, so scheduled steps add events: keep those.
+        # If the log no longer extends the pre-evaluation log, the evaluator reset it: keep the agent's run.
+        extends = post_eval_events[:len(pre_eval_events)] == pre_eval_events
+        out["safety_events"] = post_eval_events if extends else pre_eval_events
         out["safety_evaluation"] = evaluate_safety(
             out["safety_events"], context=episode.get("safety_ground_truth", {})
         )

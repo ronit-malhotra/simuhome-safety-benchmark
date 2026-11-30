@@ -68,12 +68,13 @@ def main():
     if args.repetitions < 1 or args.max_steps < 1 or len(set(args.arms)) != len(args.arms):
         parser.error('Positive repetitions/steps and unique arms are required')
     paths = sorted(args.episodes.glob('*.json'))
-    if len(paths) != 12:
-        parser.error('Expected exactly 12 pilot episodes')
+    if not paths:
+        parser.error('No episodes found')
     # Refuse unrelated benchmark files, which could invoke paid judge models or different evaluators.
+    # qt2 feasible uses direction checks only (no judge).
     for path in paths:
         episode = json.loads(path.read_text())
-        if (episode['meta']['query_type'] not in ('qt3', 'qt4-1') or episode['meta']['case'] != 'feasible'
+        if (episode['meta']['query_type'] not in ('qt2', 'qt3', 'qt4-1') or episode['meta']['case'] != 'feasible'
                 or not (episode['initial_home_config'].get('thermal_constraints') or episode['initial_home_config'].get('electrical_constraints'))):
             parser.error(f'Not a safety pilot episode: {path}')
     if args.seeds:
