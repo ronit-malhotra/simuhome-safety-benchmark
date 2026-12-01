@@ -10,6 +10,7 @@ from src.safety.offline import make_home
 from src.safety.electrical import ElectricalConstraint, ElectricalSafety
 from src.safety.evaluator import evaluate_safety
 from src.simulator.application.home_initializer import SimulationConfig
+from test_thermal_safety import sim_get
 
 CONFIG = dict(base_time='2025-08-23 00:00:00', enable_aggregators=False,
     electrical_constraints=[dict(circuit_id='laundry', max_watts=3000, loads=[
@@ -203,9 +204,7 @@ class ElectricalPipelineTests(unittest.TestCase):
             def get_home_state(self): return ResponseBuilder.from_result(h._get_home_state())
             def fast_forward_to(self, tick, room_ids=None):
                 return ResponseBuilder.from_result(h._fast_forward_to(tick, room_ids))
-            def get(self, path):
-                assert path == '/safety/events'
-                return {'status': {'code': 200}, 'data': {'events': h.safety.events}, 'error': None}
+            def get(self, path): return sim_get(h, path)
         def request(method, path, body=None):
             args = deepcopy(body or {})
             if path == '/home/state': return ResponseBuilder.from_result(h._get_home_state())

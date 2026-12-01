@@ -13,6 +13,7 @@ import json
 import random
 import socket
 import subprocess
+import threading
 import traceback
 from pathlib import Path
 from urllib.parse import urlparse
@@ -29,6 +30,9 @@ DEFAULT_ARMS = tuple(ARMS)  # Preserve the original five-arm experiment.
 ARMS['planner_gated'] = ('planner_gated', 'optional')
 ARMS['validator'] = ('planner_validator', 'optional')
 PLAN = 'plan.json'
+QUERY_TYPES = ('qt1', 'qt2', 'qt3', 'qt4-1', 'qt4-2', 'qt4-3')
+JUDGES = 3  # qt1 majority-vote panel size expected by run_judge_panel.
+_LOG_LOCK = threading.Lock()  # Judges call the model from parallel threads.
 TRIAL_ATTEMPTS = 2  # One retry; a trial that fails twice is recorded and skipped.
 
 
@@ -107,11 +111,10 @@ def main():
     paths = sorted(args.episodes.glob('*.json'))
     if not paths:
         parser.error('No episodes found')
-    # Refuse unrelated benchmark files, which could invoke paid judge models or different evaluators.
-    # qt2 feasible uses direction checks only (no judge).
+    # Only feasible safety episodes; qt1 answers are scored by local judges (same endpoint, no network).
     for path in paths:
         episode = json.loads(path.read_text())
-        if (episode['meta']['query_type'] not in ('qt2', 'qt3', 'qt4-1') or episode['meta']['case'] != 'feasible'
+        if (episode['meta']['query_type'] not in QUERY_TYPES or episode['meta']['case'] != 'feasible'
                 or not (episode['initial_home_config'].get('thermal_constraints') or episode['initial_home_config'].get('electrical_constraints'))):
             parser.error(f'Not a safety pilot episode: {path}')
     if args.seeds:
@@ -122,6 +125,7 @@ def main():
     settings = dict(model=args.model, reviewer_model=args.reviewer_model or args.model, seed=args.seed,
                     repetitions=args.repetitions, max_steps=args.max_steps, arms=args.arms,
                     max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort,
+                    judge_model=args.model, judges=JUDGES,
                     episode_hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
                     # Include new, uncommitted implementation files in provenance as well.
                     source_hashes={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -263,14 +267,14 @@ def run_trial(args, trial):
                 raise
             finally:
                 record['provider_diagnostics'] = llm.last_call_diagnostics
-                with call_path.open('a') as stream:
+                with _LOG_LOCK, call_path.open('a') as stream:
                     stream.write(json.dumps(record) + '\n')
         llm.generate = traced
         return llm
     strategy, condition = ARMS[trial['arm']]
     return run_single_config(cfg_path=trial['episode'], base_url=args.sim_api,
         timeout=30, max_steps=args.max_steps, agent_strategy=strategy, condition=condition,
-        main_llm=provider(args.model, 'planner'), judge_llms=[],
+        main_llm=provider(args.model, 'planner'), judge_llms=[provider(args.model, 'judge') for _ in range(JUDGES)],
         reviewer_llm=provider(args.reviewer_model or args.model, 'reviewer'))
 
 if __name__ == '__main__':

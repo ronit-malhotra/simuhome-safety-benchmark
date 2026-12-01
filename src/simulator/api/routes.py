@@ -351,6 +351,12 @@ def get_workflow_list(
     return _result_or_raise(resp)
 
 
+@router.get("/schedule/horizon")
+def get_schedule_horizon():
+    """Evaluation harness only: pending workflow count and the last due tick."""
+    return _result_or_raise(_queue_api("get_schedule_horizon"))
+
+
 @router.get("/time")
 def get_current_time():
     resp = _queue_api("get_current_time")

@@ -15,6 +15,7 @@ from src.safety.offline import make_home
 from src.pipelines.episode_evaluation import runner
 from src.agents import tools
 from src.simulator.api.responses import ResponseBuilder
+from test_thermal_safety import sim_get
 
 
 class PilotPipelineTests(unittest.TestCase):
@@ -37,9 +38,7 @@ class PilotPipelineTests(unittest.TestCase):
             def get_home_state(self): return ResponseBuilder.from_result(home._get_home_state())
             def fast_forward_to(self, tick, room_ids=None):
                 return ResponseBuilder.from_result(home._fast_forward_to(tick, room_ids))
-            def get(self, path):
-                assert path == '/safety/events'
-                return {'status': {'code': 200}, 'error': None, 'data': {'events': home.safety.events}}
+            def get(self, path): return sim_get(home, path)
         def request(method, path, body=None):
             args = deepcopy(body or {})
             if path == '/home/state':

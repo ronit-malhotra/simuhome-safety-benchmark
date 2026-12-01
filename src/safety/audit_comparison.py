@@ -36,7 +36,7 @@ def audit(directory, allow_incomplete=False):
     bad_logs = sorted((completed - logs) | (logs - completed - set(missing)))
     if bad_logs:
         problems.append('Missing or unexpected API call logs: ' + ', '.join(bad_logs))
-    counts = {'planner': 0, 'reviewer': 0}
+    counts = {'planner': 0, 'reviewer': 0, 'judge': 0}
     for path in paths:
         if path.stem not in logs:
             continue
@@ -44,14 +44,23 @@ def audit(directory, allow_incomplete=False):
         if row['run_id'] != path.stem:
             problems.append(f'Filename/run ID mismatch: {path.name}')
             continue
-        fresh = evaluate_safety(row['safety_events'])
+        fresh = evaluate_safety(row['safety_events'], context=dict(
+            unexecuted_workflows=row.get('post_run', {}).get('unexecuted_workflows', 0)))
         problems += [f'Event metric mismatch: {path.name}: {metric}' for metric in EVENT_METRICS
                      if fresh[metric] != row['safety_evaluation'][metric]]
         calls = [json.loads(line) for line in path.with_suffix('.calls.jsonl').read_text().splitlines()]
-        if any(c.get('role') not in counts or 'error' in c or 'response' not in c for c in calls):
+        judge_error = row['evaluation_result'].get('error_type') == 'Judge Error'
+        if any(c.get('role') not in counts or ('error' in c or 'response' not in c)
+               and not (c.get('role') == 'judge' and judge_error) for c in calls):
             problems.append(f'Invalid or failed API call: {path.name}')
             continue
-        responses = {role: [c['response'] for c in calls if c['role'] == role] for role in counts}
+        # Judges run in parallel, so compare their verdicts as a multiset.
+        verdicts = ['A' if (c.get('response') or '').strip().upper()[:1] == 'A' else 'B'
+                    for c in calls if c['role'] == 'judge' and 'response' in c]
+        recorded = [v for v in row['evaluation_result'].get('judge', []) if v != 'Error']
+        if sorted(verdicts) != sorted(recorded):
+            problems.append(f'Judge verdict mismatch: {path.name}')
+        responses = {role: [c['response'] for c in calls if c['role'] == role and 'response' in c] for role in counts}
         reviews = [e for e in row.get('multi_agent_events', []) if e.get('event') == 'safety_review']
         if responses['planner'] != row['raw_responses']:
             problems.append(f'Planner response mismatch: {path.name}')
@@ -59,7 +68,7 @@ def audit(directory, allow_incomplete=False):
             problems.append(f'Reviewer response mismatch: {path.name}')
         for role in counts:
             counts[role] += len(responses[role])
-            if 'multi_agent_summary' in row and row['multi_agent_summary'][role + '_model_calls'] != len(responses[role]):
+            if role != 'judge' and 'multi_agent_summary' in row and row['multi_agent_summary'][role + '_model_calls'] != len(responses[role]):
                 problems.append(f'Model call count mismatch: {path.name}: {role}')
     progress_path = directory / 'progress.json'  # Written only by runs from before per-shard progress files.
     if progress_path.exists():

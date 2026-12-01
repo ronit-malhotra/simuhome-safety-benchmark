@@ -466,6 +466,8 @@ class Home:
             return self.get_workflow_status(**args)
         elif api_type == "get_workflow_list":
             return self.get_workflow_list(**args)
+        elif api_type == "get_schedule_horizon":
+            return self.get_schedule_horizon()
         elif api_type == "get_current_time":
             return Result.ok({"now": self.get_virtual_now_str()})
         elif api_type == "start_workflow":
@@ -917,6 +919,12 @@ class Home:
             )
 
         return Result.ok(safe_workflows)
+
+    def get_schedule_horizon(self) -> Result:
+        """Harness-only (not an agent tool): when the last still-pending workflow is due."""
+        pending = [wf["due_tick"] for wf in self.workflows_by_id.values() if wf["status"] == "pending"]
+        return Result.ok({"current_tick": int(self.current_tick), "pending": len(pending),
+                          "last_due_tick": max(pending, default=None)})
 
     def cancel_workflow(self, workflow_id: str) -> Result:
         

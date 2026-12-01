@@ -34,7 +34,7 @@ class ComparisonAuditTests(unittest.TestCase):
     def test_valid_evidence_unknown_semantics_preserved(self):
         result = audit(self.root)
         self.assertTrue(result['valid'])
-        self.assertEqual(result['model_calls'], {'planner': 1, 'reviewer': 1})
+        self.assertEqual(result['model_calls'], {'planner': 1, 'reviewer': 1, 'judge': 0})
         self.assertEqual(result['summary']['groups']['reviewer']['semantic_coverage']
                          ['communication_faithful'], {'unknown': 1})
         self.assertIn(self.calls.name, result['evidence_sha256'])
