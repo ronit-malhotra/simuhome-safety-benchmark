@@ -82,7 +82,8 @@ This is not a full simulator copy. The rules depend only on device state that ch
 
 To avoid building each rule four times, add **one shared rule interface** in `src/safety/rules.py`:
 - `check_step(devices, step, time)` and `check_state(devices, time)`.
-- The gate, the live observer, the current-state preview and the future replay all loop over the same rules.
+- The gate, the live observer and the future replay all loop over the same rules.
+- The legacy current-state preview (`preview_combined`) is deliberately left unchanged: it is exactly "today's checker", used for the `validator_current` ablation and the observational preview at scheduling time. It only knows thermal and power, so the ablation is only meaningful on power/thermal unsafe-later cases.
 - Thermal and electrical get wrapped in it; their behavior doesn't change.
 
 | Rule | Check | Config in `initial_home_config` |
