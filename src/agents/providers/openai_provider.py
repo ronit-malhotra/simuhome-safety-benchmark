@@ -15,6 +15,7 @@ from src.agents.providers.base import (
     LLMProvider,
     LLMRetryExhaustedError,
     NonRetryableLLMError,
+    TruncatedLLMResponseError,
     _normalize_messages,
 )
 from src.agents.types import ChatMessage
@@ -82,11 +83,16 @@ class OpenAIChatProvider(LLMProvider):
         api_base: str,
         timeout: Optional[float] = None,
         max_retries: int = 10,
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ):
         self.model = model
         self.temperature = temperature
         self.seed = seed
         self.max_retries = max_retries
+        # Optional caps for local reasoning models; None keeps the server default.
+        self.max_tokens = max_tokens
+        self.reasoning_effort = reasoning_effort
         self.last_call_diagnostics = []
 
         resolved_base = api_base.strip()
@@ -125,6 +131,10 @@ class OpenAIChatProvider(LLMProvider):
         }
         if response_format:
             kwargs["response_format"] = response_format
+        if self.max_tokens is not None:
+            kwargs["max_tokens"] = self.max_tokens
+        if self.reasoning_effort is not None:
+            kwargs["reasoning_effort"] = self.reasoning_effort
 
         if self._is_openrouter:
             extra_body: Dict[str, Any] = {}
@@ -160,10 +170,13 @@ class OpenAIChatProvider(LLMProvider):
                            ('prompt_tokens', 'completion_tokens', 'total_tokens')},
                     reasoning_tokens=getattr(getattr(usage, 'completion_tokens_details', None),
                                              'reasoning_tokens', None))
+                if self.max_tokens is not None and diagnostic['finish_reason'] == 'length':
+                    raise TruncatedLLMResponseError(
+                        f"LLM reply hit max_tokens={self.max_tokens} (finish_reason=length)")
                 if not content:
                     raise EmptyLLMResponseError("LLM response content was empty")
                 return content
-            except EmptyLLMResponseError as e:
+            except (EmptyLLMResponseError, TruncatedLLMResponseError) as e:
                 diagnostic['error_type'] = type(e).__name__
                 raise
             except APIStatusError as e:

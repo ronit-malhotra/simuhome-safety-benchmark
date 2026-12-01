@@ -64,9 +64,12 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--seeds', nargs='+', type=int, help='Optional episode seed subset for smoke tests')
     parser.add_argument('--max-steps', type=int, default=30)
+    parser.add_argument('--max-tokens', type=int, help='Cap on one model reply; a capped reply fails the trial')
+    parser.add_argument('--reasoning-effort', choices=('low', 'medium', 'high'), help='gpt-oss reasoning effort')
     args = parser.parse_args()
-    if args.repetitions < 1 or args.max_steps < 1 or len(set(args.arms)) != len(args.arms):
-        parser.error('Positive repetitions/steps and unique arms are required')
+    if (args.repetitions < 1 or args.max_steps < 1 or len(set(args.arms)) != len(args.arms)
+            or (args.max_tokens is not None and args.max_tokens < 1)):
+        parser.error('Positive repetitions/steps/max-tokens and unique arms are required')
     paths = sorted(args.episodes.glob('*.json'))
     if not paths:
         parser.error('No episodes found')
@@ -86,6 +89,7 @@ def main():
     manifest = dict(model=args.model, reviewer_model=args.reviewer_model or args.model,
                     model_api=args.model_api, sim_api=args.sim_api, seed=args.seed,
                     repetitions=args.repetitions, max_steps=args.max_steps, arms=args.arms,
+                    max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort,
                     temperature=0, retrieval='local lexical; chunks=1000 overlap=200',
                     semantic_annotations='unknown without independent review',
                     revision=git_value('rev-parse', 'HEAD'),
@@ -112,7 +116,8 @@ def main():
                     call_path = args.output / f'{run_id}.calls.jsonl'
                     def provider(model, role):
                         llm = OpenAIChatProvider(model=model, temperature=0, seed=args.seed + repetition,
-                            api_key='LOCAL_ONLY', api_base=args.model_api, timeout=180, max_retries=1)
+                            api_key='LOCAL_ONLY', api_base=args.model_api, timeout=180, max_retries=1,
+                            max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort)
                         generate = llm.generate
                         def traced(messages, response_format=None):
                             record = dict(role=role, messages=[{'role': m.role, 'content': m.content} for m in messages],

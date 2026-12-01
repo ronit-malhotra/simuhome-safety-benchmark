@@ -47,10 +47,15 @@ class EmptyLLMResponseError(NonRetryableLLMError):
     """Raised when the LLM returns an empty content payload."""
 
 
+class TruncatedLLMResponseError(NonRetryableLLMError):
+    """Raised when a reply stops at the configured max_tokens cap."""
+
+
 __all__ = [
     "LLMProvider",
     "NonRetryableLLMError",
     "LLMRetryExhaustedError",
+    "TruncatedLLMResponseError",
     "EmptyLLMResponseError",
     "_normalize_messages",
 ]
