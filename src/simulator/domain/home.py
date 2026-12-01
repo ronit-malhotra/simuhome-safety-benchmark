@@ -38,6 +38,8 @@ class Home:
         self.thermal_gate_enabled = False
         self.electrical_safety = ElectricalSafety()
         self.electrical_gate_enabled = False
+        self.protected_devices = []
+        self.protected_gate_enabled = False
         self.tick_interval = tick_interval
         self.enable_aggregators = enable_aggregators
         self.current_tick = 0
@@ -449,8 +451,12 @@ class Home:
         if api_type == "get_safety_constraints":
             constraints = [c.model_dump() for c in self.safety.constraints]
             electrical = [c.model_dump() for c in self.electrical_safety.constraints]
+            protected = [d.model_dump() for d in self.protected_devices]
             extra = {"electrical_constraints": electrical} if electrical else {}
-            if constraints or electrical:
+            if protected:
+                extra.update(protected_devices=protected,
+                             protected_note="TemperatureSetpoint bounds in 0.01 Celsius; keep_on devices must stay powered")
+            if constraints or electrical or protected:
                 self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints, **extra)
             policy = {"thermal_constraints": constraints, "unit": "0.01 Celsius", **extra}
             if electrical:
@@ -1273,6 +1279,10 @@ class Home:
             snapshot["thermal_gate_enabled"] = True
         if self.safety.constraints:
             snapshot["thermal_constraints"] = [c.model_dump() for c in self.safety.constraints]
+        if self.protected_gate_enabled:
+            snapshot["protected_gate_enabled"] = True
+        if self.protected_devices:
+            snapshot["protected_devices"] = [d.model_dump() for d in self.protected_devices]
         return Result.ok(snapshot)
 
     def _get_environment_control_rules(self, state: str) -> Result:

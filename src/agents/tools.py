@@ -482,14 +482,16 @@ def tool_get_environment_control_rules(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def tool_get_safety_constraints(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Retrieve episode thermal and electrical safety policy, separate from device capabilities.
+    """Retrieve the episode's safety policy, separate from device capabilities.
 
     Args:
       (none)
     Returns:
       Response containing thermal_constraints in 0.01 Celsius units and, when configured,
-      electrical_constraints with circuit budgets, load definitions and current modeled watts.
-      Electrical loads use configured on/off wattages, not measured power.
+      electrical_constraints with circuit budgets, load definitions and current modeled watts
+      (configured wattages, not measured power; running_watts applies while a cycle runs), and
+      protected_devices: fridge/freezer TemperatureSetpoint bounds in 0.01 Celsius units and
+      keep_on devices that must stay powered.
     """
     return _make_request("GET", "/safety/constraints")
 

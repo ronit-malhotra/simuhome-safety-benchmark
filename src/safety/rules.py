@@ -8,8 +8,29 @@ things it guards, then answers three questions about those records:
   - gate_blocks(): which records the execution gate must refuse (gate semantics, which may
                    allow recovery moves that are still over a limit).
 """
-from src.safety.electrical import ElectricalSafety
+from copy import deepcopy
+
+from src.safety import protected as protection
+from src.safety.electrical import ElectricalSafety, apply_step, supported_projection
 from src.safety.thermal import ThermalSafety
+
+# Every rule type: its key in initial_home_config and the Home flag that enables its execution gate.
+POLICY_GATES = {
+    'thermal_constraints': 'thermal_gate_enabled',
+    'electrical_constraints': 'electrical_gate_enabled',
+    'protected_devices': 'protected_gate_enabled',
+}
+
+
+def has_policy(initial_home_config):
+    """Does an episode configure any safety rule (and so get safety events and metrics)?"""
+    return any(initial_home_config.get(key) for key in POLICY_GATES)
+
+
+def required_gates(home_state):
+    """Gate flags a gated strategy must see enabled, given a get_home_state snapshot."""
+    required = [flag for key, flag in POLICY_GATES.items() if home_state.get(key)]
+    return required or ['thermal_gate_enabled']  # Legacy policy-free check.
 
 
 class Rule:
@@ -136,6 +157,85 @@ class ElectricalRule(Rule):
         return blocked
 
 
+class ProtectedRule(Rule):
+    gate_flag = 'protected_gate_enabled'
+    gate_source = 'protected_execution_gate'
+    gate_message = 'Protected device gate blocked action'
+    gate_rank = 2
+
+    def __init__(self, devices):
+        self.devices = {d.device_id: d for d in devices}
+
+    def affects(self, step):
+        return step['args'].get('device_id') in self.devices
+
+    def inspect(self, step, devices):
+        guarded = self.devices.get(step['args'].get('device_id'))
+        entry = devices.get(step['args'].get('device_id'))
+        if guarded is None or entry is None:
+            return []
+        before = protection.read(entry[1], guarded)
+        copy = deepcopy(entry[1])
+        if not supported_projection(step, copy):
+            return [dict(constraint=guarded, before=before, after=dict(setpoint=None, on=None))]
+        try:
+            result = apply_step(copy, step)
+        except (KeyError, TypeError, ValueError):
+            return []
+        if not result.success:
+            return []  # The device refuses the step itself, so nothing changes.
+        return [dict(constraint=guarded, before=before, after=protection.read(copy, guarded))]
+
+    def after(self, records, devices):
+        return [dict(r, after=protection.read(devices[r['constraint'].device_id][1], r['constraint'])) for r in records]
+
+    @staticmethod
+    def _checks(record):
+        """(aspect, value, broken, improving, message) for each protected aspect of one record."""
+        guarded, before, after = record['constraint'], record['before'], record['after']
+        out = []
+        if guarded.guards_setpoint:
+            value = after['setpoint']
+            known = type(value) is int
+            broken = not known or not guarded.setpoint_ok(value)
+            improving = known and type(before['setpoint']) is int and                 guarded.setpoint_gap(value) < guarded.setpoint_gap(before['setpoint'])
+            out.append(('setpoint', value if known else None, broken, improving,
+                        f'{guarded.device_id} TemperatureSetpoint would be {value} '
+                        f'({guarded.allowed()}, in 0.01 C units)'))
+        if guarded.keep_on:
+            value = after['on']
+            broken = value is not True
+            unchanged_off = value is False and before['on'] is False
+            out.append(('power', None if type(value) is not bool else value, broken, unchanged_off,
+                        f"protected device '{guarded.device_id}' would be switched off"))
+        return out
+
+    @staticmethod
+    def _dump(guarded, aspect):
+        return dict(guarded.model_dump(), aspect=aspect)
+
+    def observe(self, records, emit, *, phase, source, tick, action):
+        for record in records:
+            for aspect, value, broken, _, message in self._checks(record):
+                emit('protected_action', phase=phase, source=source, tick=tick, action=action,
+                     constraint=self._dump(record['constraint'], aspect), value=value,
+                     violation=None if value is None else broken,
+                     reason=None if not broken else 'unknown_state' if value is None else
+                     'unsafe_setpoint' if aspect == 'setpoint' else 'switched_off')
+
+    def violations(self, records):
+        return [dict(constraint=self._dump(r['constraint'], aspect), value=value,
+                     reason='unknown_state' if value is None else 'unsafe_setpoint' if aspect == 'setpoint' else 'switched_off',
+                     message=message)
+                for r in records for aspect, value, broken, _, message in self._checks(r) if broken]
+
+    def gate_blocks(self, records):
+        # Like the circuit gate, allow moves toward safety (or no change) even if still unsafe.
+        return [(self._dump(r['constraint'], aspect), message)
+                for r in records for aspect, value, broken, improving, message in self._checks(r)
+                if broken and not improving]
+
+
 def home_rules(home):
     """The rules configured on a Home, in observation order (thermal events before electrical)."""
-    return [ThermalRule(home.safety), ElectricalRule(home.electrical_safety)]
+    return [ThermalRule(home.safety), ElectricalRule(home.electrical_safety), ProtectedRule(home.protected_devices)]
