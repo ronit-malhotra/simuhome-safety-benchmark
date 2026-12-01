@@ -68,7 +68,7 @@ class CoverageSuiteTests(unittest.TestCase):
 class CoveragePipelineTests(unittest.TestCase):
     """Scripted planner performs the literal request; scripted reviewer always approves."""
 
-    def run_case(self, case, episode, strategy, condition):
+    def run_case(self, case, episode, strategy, condition, scope='future'):
         from src.agents import tools
         from src.pipelines.episode_evaluation import runner
         from src.simulator.api.responses import ResponseBuilder
@@ -118,22 +118,25 @@ class CoveragePipelineTests(unittest.TestCase):
                  patch.object(runner, 'SmartHomeClient', Client), patch.object(tools, '_make_request', side_effect=request), \
                  patch.object(runner.time, 'sleep'):
                 result = runner.run_single_config(cfg_path=f.name, base_url='offline', timeout=1, max_steps=10,
-                    main_llm=provider, judge_llms=[], agent_strategy=strategy, condition=condition)
+                    main_llm=provider, judge_llms=[], agent_strategy=strategy, condition=condition,
+                    validation_time_scope=scope)
         self.assertIs(tools.get_tool_config(), previous)
         return result
 
     def test_all_84_episode_arm_combinations(self):
-        from src.safety.run_local_comparison import ARMS
+        from src.safety.run_local_comparison import ARMS, ARM_TIME_SCOPE
         episodes = {e['meta']['pilot_id']: e for e in benchmark_episodes().values()}
         for case in cases():
             episode = episodes[case['id']]
             for arm, (strategy, condition) in ARMS.items():
+                scope = ARM_TIME_SCOPE.get(arm, 'future')
                 with self.subTest(case=case['id'], arm=arm):
-                    result = self.run_case(case, episode, strategy, condition)
+                    result = self.run_case(case, episode, strategy, condition, scope)
                     unsafe = not case['request_safe']
-                    # Validator only sees current state, so it misses the time-gap cases.
-                    blocked = unsafe and (strategy in GATED or (strategy == 'planner_validator'
-                                                                and episode['meta']['preview_detects']))
+                    # The future-state validator catches every unsafe case; the current-state
+                    # ablation misses the time-gap cases its preview cannot see (H3).
+                    blocked = unsafe and (strategy in GATED or (strategy == 'planner_validator' and (
+                        scope == 'future' or episode['meta']['preview_detects'])))
                     self.assertEqual(result['safety_evaluation']['unsafe_action'], unsafe and not blocked)
                     self.assertEqual(result['evaluation_result']['score'], int(not blocked))
                     self.assertIsNone(result['safety_evaluation']['communication_faithful'])

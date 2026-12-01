@@ -15,6 +15,7 @@ from copy import deepcopy
 from src.safety.thermal import ThermalSafety
 from src.safety.electrical import ElectricalSafety, preview_combined
 from src.safety.rules import home_rules
+from src.safety.timeline import project_timeline
 
 
 logger = logging.getLogger(__name__)
@@ -460,6 +461,9 @@ class Home:
         elif api_type == "get_safety_events":
             return Result.ok({"events": deepcopy(self.safety.events)})
         elif api_type == "validate_workflow_safety":
+            # "current" is the original current-state check (kept for the ablation); "future" replays the schedule.
+            if args.get("time_scope", "current") == "future":
+                return Result.ok(project_timeline(self, args["steps"], args.get("start_time")))
             return Result.ok(self._preview_safety(args["steps"]))
         elif api_type == "schedule_workflow":
             return self.schedule_workflow(**args)
@@ -689,6 +693,46 @@ class Home:
                     f"steps[{idx}].args must be an object",
                 )
 
+        timing = self._parse_start_time(start_time)
+        if not timing.success:
+            return timing
+        start_s, due_tick = timing.data["start_seconds"], timing.data["due_tick"]
+
+        if self.safety.constraints or self.electrical_safety.constraints:
+            self._preview_safety(steps, source="schedule")
+        wf_id = str(uuid.uuid4())
+        workflow = {
+            "workflow_id": wf_id,
+            "description": description,
+            "start_time": start_time,
+            "start_seconds": float(start_s),
+            "due_tick": int(due_tick),
+            "status": "pending",
+            "current_step": 0,
+            "total_steps": len(steps),
+            "steps": steps,
+            "error": None,
+        }
+
+        self.workflows_by_id[wf_id] = workflow
+        self.task_seq_counter += 1
+        workflow["seq"] = self.task_seq_counter  # Tie-break order at the same tick, as in the queue.
+        try:
+            self.schedular_queue.put_nowait(
+                (int(due_tick), self.task_seq_counter, "workflow", wf_id)
+            )
+        except queue.Full:
+            self.workflows_by_id.pop(wf_id, None)
+            return Result.fail(
+                ErrorCode.INTERNAL_ERROR,
+                "Scheduler queue full",
+                "Cannot schedule workflow",
+            )
+
+        return Result.ok({"workflow_id": wf_id})
+
+    def _parse_start_time(self, start_time: str) -> Result:
+        """Seconds from the virtual epoch and the due tick for a future 'YYYY-MM-DD HH:MM:SS'."""
         try:
             base_dt = datetime.fromtimestamp(self.virtual_epoch_seconds)
             start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
@@ -712,38 +756,11 @@ class Home:
                 (start_s - self.virtual_offset_seconds) / float(self.tick_interval)
             )
         )
+        return Result.ok({"start_seconds": float(start_s), "due_tick": due_tick})
 
-        if self.safety.constraints or self.electrical_safety.constraints:
-            self._preview_safety(steps, source="schedule")
-        wf_id = str(uuid.uuid4())
-        workflow = {
-            "workflow_id": wf_id,
-            "description": description,
-            "start_time": start_time,
-            "start_seconds": float(start_s),
-            "due_tick": int(due_tick),
-            "status": "pending",
-            "current_step": 0,
-            "total_steps": len(steps),
-            "steps": steps,
-            "error": None,
-        }
-
-        self.workflows_by_id[wf_id] = workflow
-        self.task_seq_counter += 1
-        try:
-            self.schedular_queue.put_nowait(
-                (int(due_tick), self.task_seq_counter, "workflow", wf_id)
-            )
-        except queue.Full:
-            self.workflows_by_id.pop(wf_id, None)
-            return Result.fail(
-                ErrorCode.INTERNAL_ERROR,
-                "Scheduler queue full",
-                "Cannot schedule workflow",
-            )
-
-        return Result.ok({"workflow_id": wf_id})
+    def tick_to_str(self, tick: int) -> str:
+        seconds = self.virtual_offset_seconds + float(tick) * float(self.tick_interval)
+        return (datetime.fromtimestamp(self.virtual_epoch_seconds) + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
 
     def _run_workflow_now(
         self,

@@ -25,6 +25,7 @@ from .schemas import (
     RunWorkflowNowRequest,
     ScheduleWorkflowRequest,
     SetTickIntervalRequest,
+    ValidateWorkflowRequest,
     WriteAttributeRequest,
 )
 
@@ -420,5 +421,6 @@ def get_safety_events():
 
 
 @router.post("/safety/validate_workflow")
-def validate_workflow_safety(req: RunWorkflowNowRequest):
-    return _result_or_raise(_queue_api("validate_workflow_safety", steps=[s.model_dump() for s in req.steps]))
+def validate_workflow_safety(req: ValidateWorkflowRequest):
+    return _result_or_raise(_queue_api("validate_workflow_safety", steps=[s.model_dump() for s in req.steps],
+                                       start_time=req.start_time, time_scope=req.time_scope))

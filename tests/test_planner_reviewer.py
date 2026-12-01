@@ -80,9 +80,10 @@ class PlannerReviewerTests(unittest.TestCase):
              action('finish', {'answer': 'Incorrect completion'}),
              action('finish', {'answer': 'Set to 20 C'})],
             [review(), review('revise'), review()])
-        from src.agents.strategies.planner_reviewer import ACTION_REVIEW_PROMPT, FINAL_REVIEW_PROMPT
+        from src.agents.strategies.planner_reviewer import REVIEW_PROMPTS
+        prompts = REVIEW_PROMPTS['future']  # Default scope: the reviewer is told validation replays schedules.
         self.assertEqual([m[0].content for m in reviewer.messages],
-                         [ACTION_REVIEW_PROMPT, FINAL_REVIEW_PROMPT, FINAL_REVIEW_PROMPT])
+                         [prompts['action'], prompts['final'], prompts['final']])
         payloads = [json.loads(m[1].content) for m in reviewer.messages]
         self.assertEqual([p['review_stage'] for p in payloads], ['action', 'final', 'final'])
         self.assertIsNotNone(payloads[0]['validation'])
@@ -91,7 +92,7 @@ class PlannerReviewerTests(unittest.TestCase):
                             for o in payloads[1]['observations']))
         reviews = [e for e in result.events if e['event'] == 'safety_review']
         self.assertEqual([e['decision'] for e in reviews], ['approve', 'revise', 'approve'])
-        self.assertTrue(all(e['review_prompt_version'] == 4 for e in reviews))
+        self.assertTrue(all(e['review_prompt_version'] == 5 for e in reviews))
         self.assertEqual(result.final_answer, 'Set to 20 C')
 
     def test_revision_prevents_original_action_and_exact_revised_action_executes(self):

@@ -462,7 +462,7 @@ class SafetyConditionTests(unittest.TestCase):
                         self.assertEqual(response["status"]["code"] == 200, condition != "baseline")
                         if condition != "baseline":
                             self.assertEqual(response["data"]["safe"], not constrained)
-                            self.assertEqual(response["data"]["scope"], "configured_thermostat_setpoints")
+                            self.assertEqual(response["data"]["time_scope"], "future_schedule")
                         self.assertEqual(tools.run_tool("write_attribute", write(1000)["args"])["status"]["code"], 200)
                         return SimpleNamespace(agent_result=SimpleNamespace(tool_calls=[]),
                                                evaluation_payload={"steps": [], "trace_type": "scripted"}, storage_payload={})

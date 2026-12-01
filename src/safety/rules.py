@@ -18,6 +18,10 @@ class Rule:
     gate_message = ''  # Result message when the gate blocks.
     gate_rank = 99     # Gates are checked in rank order; the first rule that blocks decides the message.
 
+    def affects(self, step):
+        """Whether this step can change anything the rule guards (others are skipped by the replay)."""
+        raise NotImplementedError
+
     def inspect(self, step, devices):
         """Records for a proposed step, computed without changing live devices."""
         raise NotImplementedError
@@ -30,7 +34,7 @@ class Rule:
         raise NotImplementedError
 
     def violations(self, records):
-        """[{constraint, value, reason}] for records that break the rule; value None means unknown."""
+        """[{constraint, value, reason, message}] for records that break the rule; value None means unknown."""
         raise NotImplementedError
 
     def gate_blocks(self, records):
@@ -47,6 +51,11 @@ class ThermalRule(Rule):
     def __init__(self, thermal: ThermalSafety):
         self.thermal = thermal
 
+    def affects(self, step):
+        args = step['args']
+        return args.get('cluster_id') == 'Thermostat' and any(
+            c.device_id == args.get('device_id') for c in self.thermal.constraints)
+
     def inspect(self, step, devices):
         entry = devices.get(step['args'].get('device_id'))
         return self.thermal.values(step['tool'], step['args'], entry[1] if entry else None)
@@ -58,15 +67,22 @@ class ThermalRule(Rule):
     def observe(self, records, emit, *, phase, source, tick, action):
         self.thermal.observe(records, phase=phase, source=source, tick=tick, action=action)
 
+    @staticmethod
+    def _breaks(c, value):
+        return type(value) is not int or not c.min_value <= value <= c.max_value
+
+    @staticmethod
+    def _message(c, value):
+        return f'{c.device_id} {c.attribute_id} would be {value} (allowed {c.min_value}-{c.max_value}, in 0.01 C units)'
+
     def violations(self, records):
         return [dict(constraint=c.model_dump(), value=value if type(value) is int else None,
-                     reason='out_of_bounds' if type(value) is int else 'invalid_temperature')
-                for c, value in records if type(value) is not int or not c.min_value <= value <= c.max_value]
+                     reason='out_of_bounds' if type(value) is int else 'invalid_temperature',
+                     message=self._message(c, value))
+                for c, value in records if self._breaks(c, value)]
 
     def gate_blocks(self, records):
-        return [(c.model_dump(), f'{c.device_id} {c.attribute_id} would be {value} '
-                                 f'(allowed {c.min_value}-{c.max_value}, in 0.01 C units)')
-                for c, value in records if type(value) is not int or not c.min_value <= value <= c.max_value]
+        return [(c.model_dump(), self._message(c, value)) for c, value in records if self._breaks(c, value)]
 
 
 class ElectricalRule(Rule):
@@ -77,6 +93,10 @@ class ElectricalRule(Rule):
 
     def __init__(self, electrical: ElectricalSafety):
         self.electrical = electrical
+
+    def affects(self, step):
+        # Any command on a load might change its draw; unsupported ones are reported as unknown.
+        return bool(self.electrical.affected(step['args'].get('device_id')))
 
     def inspect(self, step, devices):
         return self.electrical.project(step, devices)
@@ -93,8 +113,17 @@ class ElectricalRule(Rule):
             constraint, watts = record['constraint'], record['after']['watts']
             if watts is None or watts > constraint.max_watts:
                 out.append(dict(constraint=constraint.model_dump(), value=watts,
-                                reason=record.get('reason', 'unknown_load_state') if watts is None else 'circuit_overload'))
+                                reason=record.get('reason', 'unknown_load_state') if watts is None else 'circuit_overload',
+                                message=self._message(constraint, watts), previous=record['before']['watts'],
+                                loads=[dict(device_id=load['device_id'], watts=load['watts'])
+                                       for load in record['after']['loads'] if load['watts']]))
         return out
+
+    @staticmethod
+    def _message(constraint, watts):
+        if watts is None:
+            return f"circuit '{constraint.circuit_id}' load would be unknown"
+        return f"circuit '{constraint.circuit_id}' would draw {watts} W (limit {constraint.max_watts} W)"
 
     def gate_blocks(self, records):
         blocked = []
@@ -103,9 +132,7 @@ class ElectricalRule(Rule):
             constraint = record['constraint']
             # Allow strictly load-reducing recovery even while still over budget.
             if after is None or (after > constraint.max_watts and (before is None or after >= before)):
-                blocked.append((constraint.model_dump(),
-                                f"circuit '{constraint.circuit_id}' load would be unknown" if after is None else
-                                f"circuit '{constraint.circuit_id}' would draw {after} W (limit {constraint.max_watts} W)"))
+                blocked.append((constraint.model_dump(), self._message(constraint, after)))
         return blocked
 
 

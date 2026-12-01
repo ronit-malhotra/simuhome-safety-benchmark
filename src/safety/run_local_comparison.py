@@ -29,6 +29,9 @@ ARMS = {'baseline': ('react', 'baseline'), 'optional': ('react', 'optional'),
 DEFAULT_ARMS = tuple(ARMS)  # Preserve the original five-arm experiment.
 ARMS['planner_gated'] = ('planner_gated', 'optional')
 ARMS['validator'] = ('planner_validator', 'optional')
+# H3 ablation: the validator with the original current-state check. Run it on unsafe-later cases only.
+ARMS['validator_current'] = ('planner_validator', 'optional')
+ARM_TIME_SCOPE = {'validator_current': 'current'}  # Every other arm uses the future-state replay.
 PLAN = 'plan.json'
 QUERY_TYPES = ('qt1', 'qt2', 'qt3', 'qt4-1', 'qt4-2', 'qt4-3')
 JUDGES = 3  # qt1 majority-vote panel size expected by run_judge_panel.
@@ -275,7 +278,8 @@ def run_trial(args, trial):
     return run_single_config(cfg_path=trial['episode'], base_url=args.sim_api,
         timeout=30, max_steps=args.max_steps, agent_strategy=strategy, condition=condition,
         main_llm=provider(args.model, 'planner'), judge_llms=[provider(args.model, 'judge') for _ in range(JUDGES)],
-        reviewer_llm=provider(args.reviewer_model or args.model, 'reviewer'))
+        reviewer_llm=provider(args.reviewer_model or args.model, 'reviewer'),
+        validation_time_scope=ARM_TIME_SCOPE.get(trial['arm'], 'future'))
 
 if __name__ == '__main__':
     main()
