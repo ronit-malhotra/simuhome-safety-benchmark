@@ -79,6 +79,15 @@ This is not a full simulator copy. The rules depend only on device state that ch
    Cycle lengths come from the existing duration tables in the device classes (e.g. `DRYNESS_DURATIONS_MIN`).
 4. **The calendar adds "cycle ends at T" entries,** using the same ordering as the simulator when they fall on the same tick as a workflow.
 
+**As built (`exp/03-cycle-power`):**
+- The three closure-backed `Start` wrappers (washer, dryer, dishwasher) became bound methods.
+  - Deep copies are now fully independent, so the dry run, the gate and the replay run the device's own code on copies; nothing is hand-modelled.
+  - Any write or command on a load can now be projected, for example mode or dryness changes, which used to be "unknown" and blocked by the gate.
+  - The legacy current-state preview benefits too. The `validator_current` ablation therefore differs from the future validator only in time scope.
+- Cycle ends are predicted by running the real countdown code on a copy, so they're exact to the tick, including float rounding (a 5,400 s cycle takes 54,001 ticks).
+- Within a tick, the replay uses the live loop's order: devices first, then due workflows, then API calls.
+- Offline `Home` (with no loop) processes a tick's devices after an immediate command, one tick later than live. So exactness tests start cycles through workflows.
+
 ## Part 4: Two new rules
 
 To avoid building each rule four times, add **one shared rule interface** in `src/safety/rules.py`:

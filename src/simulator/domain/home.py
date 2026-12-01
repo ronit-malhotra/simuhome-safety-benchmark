@@ -454,7 +454,9 @@ class Home:
                 self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints, **extra)
             policy = {"thermal_constraints": constraints, "unit": "0.01 Celsius", **extra}
             if electrical:
-                policy.update(electrical_unit="watts", electrical_model="fixed_on_off_watts",
+                policy.update(electrical_unit="watts",
+                              electrical_model="fixed_watts_by_onoff_and_cycle" if self.electrical_safety.cycle_aware
+                              else "fixed_on_off_watts",
                               electrical_loads={c.circuit_id: self.electrical_safety.measure(c, self.devices_by_id)
                                                 for c in self.electrical_safety.constraints})
             return Result.ok(policy)

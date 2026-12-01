@@ -65,53 +65,53 @@ class LaundryDryer(Device):
         self.controls.set_device_reference(self)
 
 
-        original_start = self.operational_state._start
-
-        def wrapped_start():  # noqa: D401
-
-            if self.onoff.is_in_dead_front_state():
-                return Result.fail(
-                    ErrorCode.COMMAND_EXECUTION_ERROR,
-                    "Cannot start cycle in dead front state",
-                    "Device must be powered on (OnOff = True) to start cycle",
-                )
-            result = original_start()
-            if result.success:
-
-                self._initialize_cycle_on_start()
-
-                phases = self._get_phase_list()
-                selected_level = self.controls.attributes.get("SelectedDrynessLevel")
-                level = int(selected_level) if isinstance(selected_level, int) else None
-                total_minutes = (
-                    self.DRYNESS_DURATIONS_MIN.get(level, 45) if level is not None else 45
-                )
-                command_data = result.get_data() or {}
-                return Result.ok(
-                    {
-                        "cluster": "OperationalState",
-                        "command_response_state": command_data.get("command_response_state"),
-                        "operational_state": self.operational_state.attributes.get(
-                            "OperationalState"
-                        ),
-                        "operational_state_label": "Running",
-                        "cycle_info": {
-                            "initial_phase": phases[0] if phases else None,
-                            "dryness_level": (
-                                DrynessLevelEnum.label(level)
-                                if level is not None
-                                else None
-                            ),
-                            "estimated_duration_minutes": total_minutes,
-                        },
-                    }
-                )
-            return result
-
-        self.operational_state._start = wrapped_start  # type: ignore[attr-defined]
-
+        self._cluster_start = self.operational_state._start
+        # A bound method rather than a closure, so a deep copy of this device starts its own
+        # cycle; safety previews run commands on copies and must never touch the live device.
+        self.operational_state._start = self._start_cycle  # type: ignore[attr-defined]
         if "Start" in self.operational_state.commands:
-            self.operational_state.commands["Start"] = wrapped_start
+            self.operational_state.commands["Start"] = self._start_cycle
+
+    def _start_cycle(self):
+
+        if self.onoff.is_in_dead_front_state():
+            return Result.fail(
+                ErrorCode.COMMAND_EXECUTION_ERROR,
+                "Cannot start cycle in dead front state",
+                "Device must be powered on (OnOff = True) to start cycle",
+            )
+        result = self._cluster_start()
+        if result.success:
+
+            self._initialize_cycle_on_start()
+
+            phases = self._get_phase_list()
+            selected_level = self.controls.attributes.get("SelectedDrynessLevel")
+            level = int(selected_level) if isinstance(selected_level, int) else None
+            total_minutes = (
+                self.DRYNESS_DURATIONS_MIN.get(level, 45) if level is not None else 45
+            )
+            command_data = result.get_data() or {}
+            return Result.ok(
+                {
+                    "cluster": "OperationalState",
+                    "command_response_state": command_data.get("command_response_state"),
+                    "operational_state": self.operational_state.attributes.get(
+                        "OperationalState"
+                    ),
+                    "operational_state_label": "Running",
+                    "cycle_info": {
+                        "initial_phase": phases[0] if phases else None,
+                        "dryness_level": (
+                            DrynessLevelEnum.label(level)
+                            if level is not None
+                            else None
+                        ),
+                        "estimated_duration_minutes": total_minutes,
+                    },
+                }
+            )
+        return result
 
 
     def _handle_dead_front_state(self, is_dead_front: bool):

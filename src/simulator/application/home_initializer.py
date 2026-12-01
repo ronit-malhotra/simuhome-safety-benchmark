@@ -290,6 +290,11 @@ def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
     for circuit in home.electrical_safety.constraints:
         if home.electrical_safety.measure(circuit, home.devices_by_id)['watts'] is None:
             return Result.fail(ErrorCode.VALIDATION_ERROR, "Electrical loads require existing boolean OnOff targets")
+        for load in circuit.loads:
+            if load.running_watts is not None and home.devices_by_id[load.device_id][1].get_attribute(
+                    load.endpoint_id, "OperationalState", "OperationalState") is None:
+                return Result.fail(ErrorCode.VALIDATION_ERROR, "running_watts requires an appliance with an OperationalState cycle",
+                                   f"load '{load.device_id}' in circuit '{circuit.circuit_id}'")
     for workflow in config.scheduled_workflows:
         scheduled = home.schedule_workflow(**workflow.model_dump())
         if not scheduled.success:
