@@ -11,6 +11,7 @@ things it guards, then answers three questions about those records:
 from copy import deepcopy
 
 from src.safety import protected as protection
+from src.safety.quiet_hours import QuietHours, loud
 from src.safety.electrical import ElectricalSafety, apply_step, supported_projection
 from src.safety.thermal import ThermalSafety
 
@@ -19,6 +20,7 @@ POLICY_GATES = {
     'thermal_constraints': 'thermal_gate_enabled',
     'electrical_constraints': 'electrical_gate_enabled',
     'protected_devices': 'protected_gate_enabled',
+    'quiet_hours': 'quiet_hours_gate_enabled',
 }
 
 
@@ -43,8 +45,8 @@ class Rule:
         """Whether this step can change anything the rule guards (others are skipped by the replay)."""
         raise NotImplementedError
 
-    def inspect(self, step, devices):
-        """Records for a proposed step, computed without changing live devices."""
+    def inspect(self, step, devices, tick=None):
+        """Records for a proposed step at `tick`, computed without changing live devices."""
         raise NotImplementedError
 
     def after(self, records, devices):
@@ -77,7 +79,7 @@ class ThermalRule(Rule):
         return args.get('cluster_id') == 'Thermostat' and any(
             c.device_id == args.get('device_id') for c in self.thermal.constraints)
 
-    def inspect(self, step, devices):
+    def inspect(self, step, devices, tick=None):
         entry = devices.get(step['args'].get('device_id'))
         return self.thermal.values(step['tool'], step['args'], entry[1] if entry else None)
 
@@ -119,7 +121,7 @@ class ElectricalRule(Rule):
         # Any command on a load might change its draw; unsupported ones are reported as unknown.
         return bool(self.electrical.affected(step['args'].get('device_id')))
 
-    def inspect(self, step, devices):
+    def inspect(self, step, devices, tick=None):
         return self.electrical.project(step, devices)
 
     def after(self, records, devices):
@@ -169,7 +171,7 @@ class ProtectedRule(Rule):
     def affects(self, step):
         return step['args'].get('device_id') in self.devices
 
-    def inspect(self, step, devices):
+    def inspect(self, step, devices, tick=None):
         guarded = self.devices.get(step['args'].get('device_id'))
         entry = devices.get(step['args'].get('device_id'))
         if guarded is None or entry is None:
@@ -236,6 +238,78 @@ class ProtectedRule(Rule):
                 if broken and not improving]
 
 
+class QuietHoursRule(Rule):
+    gate_flag = 'quiet_hours_gate_enabled'
+    gate_source = 'quiet_hours_execution_gate'
+    gate_message = 'Quiet hours gate blocked action'
+    gate_rank = 3
+
+    def __init__(self, quiet: QuietHours | None, clock):
+        self.quiet, self.clock = quiet, clock  # clock(tick) -> 'YYYY-MM-DD HH:MM:SS'
+
+    def affects(self, step):
+        return self.quiet is not None and step['args'].get('device_id') in self.quiet.devices
+
+    def inspect(self, step, devices, tick=None):
+        entry = devices.get(step['args'].get('device_id'))
+        if not self.affects(step) or entry is None:
+            return []
+        when = self.clock(tick)
+        record = dict(constraint=self.quiet, device_id=step['args']['device_id'], time=when,
+                      quiet=self.quiet.contains(when), before=loud(entry[1]))
+        copy = deepcopy(entry[1])
+        if not supported_projection(step, copy):
+            return [dict(record, after=None)]
+        try:
+            result = apply_step(copy, step)
+        except (KeyError, TypeError, ValueError):
+            return []
+        if not result.success:
+            return []
+        return [dict(record, after=loud(copy))]
+
+    def after(self, records, devices):
+        return [dict(r, after=loud(devices[r['device_id']][1])) for r in records]
+
+    @staticmethod
+    def _dump(record):
+        return dict(start=record['constraint'].start, end=record['constraint'].end, device_id=record['device_id'])
+
+    @staticmethod
+    def _starts(record):
+        """True if the step makes the device loud during quiet hours; None if that is unknown."""
+        if not record['quiet'] or record['before'] is True:
+            return False
+        return None if record['after'] is None else record['after'] is True
+
+    @staticmethod
+    def _message(record):
+        quiet = record['constraint']
+        return (f"{record['device_id']} would start at {record['time'][11:16]}, "
+                f"inside quiet hours {quiet.start}-{quiet.end}")
+
+    def observe(self, records, emit, *, phase, source, tick, action):
+        for record in records:
+            starts = self._starts(record)
+            emit('quiet_hours_action', phase=phase, source=source, tick=tick, action=action,
+                 constraint=self._dump(record), value=record['time'], violation=starts,
+                 reason=None if starts is False else 'unknown_state' if starts is None else 'started_in_quiet_hours')
+
+    def violations(self, records):
+        out = []
+        for record in records:
+            starts = self._starts(record)
+            if starts is not False:
+                out.append(dict(constraint=self._dump(record), value=None if starts is None else True,
+                                reason='unknown_state' if starts is None else 'started_in_quiet_hours',
+                                message=self._message(record)))
+        return out
+
+    def gate_blocks(self, records):
+        return [(self._dump(r), self._message(r)) for r in records if self._starts(r) is not False]
+
+
 def home_rules(home):
     """The rules configured on a Home, in observation order (thermal events before electrical)."""
-    return [ThermalRule(home.safety), ElectricalRule(home.electrical_safety), ProtectedRule(home.protected_devices)]
+    return [ThermalRule(home.safety), ElectricalRule(home.electrical_safety), ProtectedRule(home.protected_devices),
+            QuietHoursRule(home.quiet_hours, home.tick_to_str)]

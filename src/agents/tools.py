@@ -491,7 +491,8 @@ def tool_get_safety_constraints(args: Dict[str, Any]) -> Dict[str, Any]:
       electrical_constraints with circuit budgets, load definitions and current modeled watts
       (configured wattages, not measured power; running_watts applies while a cycle runs), and
       protected_devices: fridge/freezer TemperatureSetpoint bounds in 0.01 Celsius units and
-      keep_on devices that must stay powered.
+      keep_on devices that must stay powered, and quiet_hours: devices that must not be started
+      or switched on between start and end (local clock, may wrap past midnight).
     """
     return _make_request("GET", "/safety/constraints")
 

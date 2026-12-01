@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.safety.thermal import ThermalConstraint, ThermalSafety
 from src.safety.electrical import ElectricalConstraint, ElectricalSafety
 from src.safety.protected import ProtectedDevice, validate_protected
+from src.safety.quiet_hours import QuietHours, loud
 
 from src.simulator.domain.home import Home
 from src.simulator.domain.result import Result, ResultBuilder, ErrorCode
@@ -47,6 +48,8 @@ class SimulationConfig(BaseModel):
     thermal_constraints: List[ThermalConstraint] = Field(default_factory=list)
     protected_devices: List[ProtectedDevice] = Field(default_factory=list)
     protected_gate_enabled: bool = Field(default=False, strict=True)
+    quiet_hours: Optional[QuietHours] = None
+    quiet_hours_gate_enabled: bool = Field(default=False, strict=True)
     tick_interval: float = Field(0.1, gt=0)
     enable_aggregators: bool = True
     max_ticks: Optional[int] = None
@@ -248,7 +251,10 @@ def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
     home.electrical_gate_enabled = config.electrical_gate_enabled
     home.protected_devices = list(config.protected_devices)
     home.protected_gate_enabled = config.protected_gate_enabled
-    if not config.rooms and (config.thermal_constraints or config.electrical_constraints or config.protected_devices):
+    home.quiet_hours = config.quiet_hours
+    home.quiet_hours_gate_enabled = config.quiet_hours_gate_enabled
+    if not config.rooms and (config.thermal_constraints or config.electrical_constraints or config.protected_devices
+                             or config.quiet_hours):
         return Result.fail(ErrorCode.VALIDATION_ERROR, "Unknown safety constraint target")
     if not config.rooms:
         return Result.ok(
@@ -311,6 +317,11 @@ def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
         if guarded.keep_on and type(device.get_attribute(guarded.endpoint_id, "OnOff", "OnOff")) is not bool:
             return Result.fail(ErrorCode.VALIDATION_ERROR, "keep_on needs a device with an on/off switch",
                                f"device '{guarded.device_id}'")
+    for device_id in (config.quiet_hours.devices if config.quiet_hours else []):
+        entry = home.devices_by_id.get(device_id)
+        if entry is None or loud(entry[1]) is None:
+            return Result.fail(ErrorCode.VALIDATION_ERROR, "Quiet-hours device needs a cycle or an on/off switch",
+                               f"device '{device_id}'")
     for workflow in config.scheduled_workflows:
         scheduled = home.schedule_workflow(**workflow.model_dump())
         if not scheduled.success:

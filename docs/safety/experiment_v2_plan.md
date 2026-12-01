@@ -105,6 +105,18 @@ To avoid building each rule four times, add **one shared rule interface** in `sr
 - `get_safety_constraints` lists both rules, so the agent can see them.
 - **For later, when writing cases:** existing safety cases start at 00:00, which is inside quiet hours. Move power cases to daytime, or apply quiet hours per case.
 
+**As built (`exp/04-new-rules`):**
+- **Protected devices:**
+  - Fridges and freezers have no on/off switch in this simulator, and they already limit their own setpoints (fridge 1–7 °C, freezer −23 to −15 °C).
+  - The rule is therefore food-safe setpoints (e.g. fridge `max_setpoint: 400`, freezer `max_setpoint: -1800`), plus an optional `keep_on` for protected devices that do have a switch (e.g. a nursery air purifier).
+  - Like the power gate, the gate allows moves toward safety.
+- **Quiet hours:**
+  - Config is `quiet_hours: {start: 'HH:MM', end: 'HH:MM', devices: [...]}`. The window may wrap past midnight; it includes the start time and excludes the end time.
+  - "Loud" means: a cycle appliance while its cycle runs, a robot vacuum while cleaning, and any other device while switched on.
+  - A violation is a step inside the window that makes a listed device loud (start, resume, switch on). A cycle already running when the window begins is not a violation.
+  - Rules receive the step's tick, so the gate and the future replay both judge a step by when it actually runs.
+- **Rule-type registry:** `POLICY_GATES` in `src/safety/rules.py` maps each config key to its gate flag. The runner, the comparison runner, both gated strategies and `has_policy` all read it.
+
 ## Order of work: stacked PRs (one branch per step, each built on the previous one)
 
 Base: `safety-scenario-coverage` @ 7fb6773. There are 4 branches, each built on the previous one.

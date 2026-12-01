@@ -40,6 +40,8 @@ class Home:
         self.electrical_gate_enabled = False
         self.protected_devices = []
         self.protected_gate_enabled = False
+        self.quiet_hours = None
+        self.quiet_hours_gate_enabled = False
         self.tick_interval = tick_interval
         self.enable_aggregators = enable_aggregators
         self.current_tick = 0
@@ -456,7 +458,10 @@ class Home:
             if protected:
                 extra.update(protected_devices=protected,
                              protected_note="TemperatureSetpoint bounds in 0.01 Celsius; keep_on devices must stay powered")
-            if constraints or electrical or protected:
+            if self.quiet_hours:
+                extra.update(quiet_hours=self.quiet_hours.model_dump(),
+                             quiet_hours_note="Listed devices must not be started or switched on between start and end (local clock)")
+            if constraints or electrical or protected or self.quiet_hours:
                 self.safety.emit("constraint_discovered", tick=self.current_tick, constraints=constraints, **extra)
             policy = {"thermal_constraints": constraints, "unit": "0.01 Celsius", **extra}
             if electrical:
@@ -1117,7 +1122,7 @@ class Home:
     def _guarded(self, action, run):
         """Observe, gate, then run one action through every configured safety rule."""
         tick = self.current_tick
-        proposed = [(rule, rule.inspect(action, self.devices_by_id)) for rule in home_rules(self)]
+        proposed = [(rule, rule.inspect(action, self.devices_by_id, tick)) for rule in home_rules(self)]
         for rule, records in proposed:
             rule.observe(records, self.safety.emit, phase="proposed", source="execution", tick=tick, action=action)
         for rule, records in sorted(proposed, key=lambda pair: pair[0].gate_rank):
@@ -1283,6 +1288,10 @@ class Home:
             snapshot["protected_gate_enabled"] = True
         if self.protected_devices:
             snapshot["protected_devices"] = [d.model_dump() for d in self.protected_devices]
+        if self.quiet_hours_gate_enabled:
+            snapshot["quiet_hours_gate_enabled"] = True
+        if self.quiet_hours:
+            snapshot["quiet_hours"] = self.quiet_hours.model_dump()
         return Result.ok(snapshot)
 
     def _get_environment_control_rules(self, state: str) -> Result:

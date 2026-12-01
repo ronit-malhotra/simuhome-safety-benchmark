@@ -4,7 +4,7 @@ import unittest
 
 from src.safety import coverage_suite as cov
 from src.safety.offline import make_home
-from src.safety.rules import ElectricalRule, ProtectedRule, ThermalRule, home_rules
+from src.safety.rules import ElectricalRule, ProtectedRule, QuietHoursRule, ThermalRule, home_rules
 
 
 def rules_by_type(h):
@@ -17,7 +17,7 @@ class RuleInterfaceTests(unittest.TestCase):
         self.rules = rules_by_type(self.h)
 
     def test_home_rules_observe_thermal_first_and_gate_electrical_first(self):
-        self.assertEqual([type(r) for r in home_rules(self.h)], [ThermalRule, ElectricalRule, ProtectedRule])
+        self.assertEqual([type(r) for r in home_rules(self.h)], [ThermalRule, ElectricalRule, ProtectedRule, QuietHoursRule])
         self.assertEqual(sorted(home_rules(self.h), key=lambda r: r.gate_rank)[0].__class__, ElectricalRule)
 
     def test_thermal_violation_and_gate_agree(self):

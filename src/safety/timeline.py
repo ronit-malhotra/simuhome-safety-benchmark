@@ -96,7 +96,7 @@ def _replay(home, rules, entries):
                 continue  # Cannot change anything a rule guards.
             cycles.bring_to(device_id, entry['tick'])
             for rule in relevant:
-                records = rule.inspect(step, cycles.devices)
+                records = rule.inspect(step, cycles.devices, entry['tick'])
                 checked.update(json.dumps((r['constraint'] if isinstance(r, dict) else r[0]).model_dump(), sort_keys=True)
                                for r in records)
                 for violation in rule.violations(records):
