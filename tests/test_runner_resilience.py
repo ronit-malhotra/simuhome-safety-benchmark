@@ -1,0 +1,152 @@
+"""Runner survives failures, resumes, shards and refuses changed settings; no models or simulator."""
+from collections import Counter
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from src.safety import run_local_comparison as runner
+from src.safety.audit_comparison import audit
+from src.safety.evaluator import evaluate_safety
+from src.agents.types import ChatMessage
+
+EPISODES = ['--episodes', 'data/safety/coverage_v1', '--seeds', '9305', '9306', '--arms', 'baseline', 'optional']
+
+
+class FakeProvider:
+    def __init__(self, **kwargs):
+        self.last_call_diagnostics = []
+
+    def generate(self, messages, response_format=None):
+        return 'planner reply'
+
+
+class RunnerResilienceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.output = Path(temp.name) / 'run'
+        self.calls = Counter()
+        self.fail = Counter()  # run stem -> remaining failures
+        for target, replacement in (('OpenAIChatProvider', FakeProvider), ('run_single_config', self.fake_trial)):
+            patcher = patch.object(runner, target, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fake_trial(self, *, cfg_path, agent_strategy, condition, main_llm, **_):
+        key = (Path(cfg_path).stem, agent_strategy, condition)
+        self.calls[key] += 1
+        reply = main_llm.generate([ChatMessage(role='user', content='go')])
+        if self.fail[Path(cfg_path).stem] > 0:
+            self.fail[Path(cfg_path).stem] -= 1
+            raise RuntimeError('simulated infrastructure failure')
+        return dict(evaluation_result={'score': 1}, safety_events=[], safety_evaluation=evaluate_safety([]),
+                    raw_responses=[reply])
+
+    def main(self, *extra, base=EPISODES):
+        stderr = io.StringIO()
+        with patch('sys.argv', ['runner', '--output', str(self.output), *base, *extra]), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            try:
+                runner.main()
+            except SystemExit as exc:
+                return f'{exc.code} {stderr.getvalue()}'
+        return None
+
+    def files(self, pattern):
+        return sorted(p.name for p in self.output.glob(pattern))
+
+    def test_fresh_run_writes_plan_and_passes_audit(self):
+        self.assertIsNone(self.main())
+        plan = json.loads((self.output / 'plan.json').read_text())
+        self.assertEqual(len(plan['trials']), 4)
+        self.assertEqual([t['index'] for t in plan['trials']], [0, 1, 2, 3])
+        result = audit(self.output)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['completed'], 4)
+
+    def test_plan_order_matches_previous_runner(self):
+        paths = sorted(Path('data/safety/coverage_v1').glob('*.json'))[:3]
+        plan = runner.build_plan(paths, ['baseline', 'optional'], 2, 42)
+        import random
+        for rep in range(2):
+            order = [(p, arm) for p in paths for arm in ['baseline', 'optional']]
+            random.Random(42 + rep).shuffle(order)
+            got = [t['run_id'] for t in plan if t['repetition'] == rep]
+            self.assertEqual(got, [f'{rep:03d}__{arm}__{p.stem}' for p, arm in order])
+
+    def test_failed_trial_is_recorded_and_run_continues_then_resume_finishes(self):
+        self.fail['qt4-1_feasible_seed_9305'] = 4  # Both arms fail on both attempts.
+        self.assertIsNone(self.main())
+        self.assertEqual(len(self.files('*__*.error.json')), 2)
+        self.assertEqual(len([f for f in self.files('*__*.json') if not f.endswith('.error.json')]), 2)
+        with self.assertRaisesRegex(ValueError, 'Incomplete experiment: 0 missing, 2 failed'):
+            audit(self.output)
+        partial = audit(self.output, allow_incomplete=True)
+        self.assertFalse(partial['complete'])
+        self.assertEqual(len(partial['failed']), 2)
+        error = json.loads(next(self.output.glob('*.error.json')).read_text())
+        self.assertEqual([a['attempt'] for a in error['attempts']], [1, 2])
+        self.assertIsNone(self.main('--resume'))
+        self.assertTrue(audit(self.output)['complete'])
+        self.assertEqual(self.files('*.error.json'), [])
+        archived = sorted(p.name for p in (self.output / 'failed_attempts').iterdir())
+        self.assertIn('000__baseline__qt4-1_feasible_seed_9305.attempt1.calls.jsonl', archived)
+        self.assertIn('000__baseline__qt4-1_feasible_seed_9305.attempt3.error.json', archived)
+
+    def test_single_failure_is_retried(self):
+        self.fail['qt4-1_feasible_seed_9306'] = 1
+        self.assertIsNone(self.main())
+        self.assertEqual(self.files('*.error.json'), [])
+        attempts = [json.loads(p.read_text())['attempts'] for p in self.output.glob('*9306.json')]
+        self.assertEqual(sorted(attempts), [1, 2])
+        self.assertTrue(audit(self.output)['complete'])
+
+    def test_shards_cover_plan_exactly_once(self):
+        self.assertIsNone(self.main('--prepare-only', '--repetitions', '2'))
+        self.assertEqual(self.files('*__*.json'), [])
+        for shard in ('0/3', '1/3', '2/3'):
+            self.assertIsNone(self.main('--shard', shard, '--repetitions', '2'))
+        self.assertEqual(sum(self.calls.values()), 8)
+        self.assertTrue(all(n == 2 for n in self.calls.values()))  # One call per repetition.
+        self.assertTrue(audit(self.output)['complete'])
+        self.assertEqual(len(list((self.output / 'progress').glob('shard-*-of-3.json'))), 3)
+
+    def test_only_repetitions_stages_the_plan(self):
+        self.assertIsNone(self.main('--prepare-only', '--repetitions', '2'))
+        self.assertIsNone(self.main('--resume', '--repetitions', '2', '--only-repetitions', '0'))
+        self.assertEqual(sum(self.calls.values()), 4)
+        self.assertEqual(len(audit(self.output, allow_incomplete=True)['missing']), 4)
+        self.assertIsNone(self.main('--resume', '--repetitions', '2'))
+        self.assertTrue(audit(self.output)['complete'])
+
+    def test_resume_refuses_changed_settings_and_unprepared_dirs(self):
+        self.assertIn('not a prepared run', self.main('--shard', '0/2'))
+        self.assertIsNone(self.main('--prepare-only'))
+        self.assertIn('Settings differ from the prepared run: max_steps', self.main('--resume', '--max-steps', '5'))
+
+    def test_existing_directory_without_resume_is_refused(self):
+        self.assertIsNone(self.main('--prepare-only'))
+        self.assertIn('already exists; continue it with --resume or --shard', self.main())
+        self.assertEqual(sum(self.calls.values()), 0)
+
+    def test_consecutive_failures_stop_the_run(self):
+        self.fail.update({'qt4-1_feasible_seed_9305': 99, 'qt4-1_feasible_seed_9306': 99})
+        message = self.main('--max-consecutive-failures', '2')
+        self.assertIn('2 trials failed in a row', message)
+        self.assertEqual(len(self.files('*.error.json')), 2)
+
+    def test_interrupted_trial_evidence_is_archived_on_resume(self):
+        self.assertIsNone(self.main('--prepare-only'))
+        run_id = json.loads((self.output / 'plan.json').read_text())['trials'][0]['run_id']
+        (self.output / f'{run_id}.calls.jsonl').write_text('{"role": "planner", "response": "half"}\n')
+        self.assertIsNone(self.main('--resume'))
+        self.assertTrue((self.output / 'failed_attempts' / f'{run_id}.attempt1.calls.jsonl').exists())
+        self.assertTrue(audit(self.output)['complete'])
+
+
+if __name__ == '__main__':
+    unittest.main()

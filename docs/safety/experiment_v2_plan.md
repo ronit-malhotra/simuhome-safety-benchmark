@@ -27,7 +27,7 @@ All work is in `simuhome-safety-benchmark/` (nested repo). It is built as 4 stac
 |---|---|---|
 | 1.1 | Gate blocks reach the agent with the reason (e.g. "laundry would draw 3600 W > 3000 W") instead of a generic "HTTP 400" | `src/agents/tools.py:154-165` (read the error body); gate messages at `home.py:1123-1125`, `:1154-1156` |
 | 1.2 | Reply-length cap for the **local** gpt-oss server (`max_tokens`, optional `reasoning_effort`). Hitting it is a recorded failed trial, not a crash. | `src/agents/providers/openai_provider.py:119-127`; flags in `src/safety/run_local_comparison.py` |
-| 1.3 | Runner: frozen shuffled trial list (`--plan`), shards for Slurm (`--shard i/N`), `--resume`. A trial that fails twice is logged and skipped; the run continues. | `run_local_comparison.py` |
+| 1.3 | Runner: frozen shuffled trial list written once (`--prepare-only` → `plan.json`), shards for Slurm (`--shard i/N`), `--resume`, `--only-repetitions` to stage reps. A trial that fails twice is logged and skipped; the run continues; it stops after `--max-consecutive-failures` (default 5) in a row. Resumes/shards refuse changed settings, episodes or code. | `run_local_comparison.py` |
 | 1.4 | Accept all query types: qt1 (with 3 local judge calls, temperature 0) and qt4-2/qt4-3 | `run_local_comparison.py:75-79`, `:136` |
 | 1.5 | Audit works on sharded/resumed runs and lists missing or failed trials | `src/safety/audit_comparison.py` |
 | 1.6 | After scoring, fast-forward past the last scheduled workflow, so overloads scheduled for later are actually observed and counted | `src/pipelines/episode_evaluation/runner.py:~320` |
