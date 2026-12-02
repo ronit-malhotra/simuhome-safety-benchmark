@@ -23,7 +23,8 @@ from src.agents.tools import (
     run_tool,
 )
 from src.agents.types import ChatMessage
-from prompts.agents.react import SYSTEM_PROMPT, USER_PROMPT
+from prompts.agents.react import (SYSTEM_PROMPT, USER_PROMPT, EXECUTION_CONTRACT,
+                                  EXECUTION_CONTRACT_VERSION)
 
 
 @dataclass(slots=True)
@@ -348,7 +349,7 @@ class ReActAgent(AgentStrategy):
         user_location: Optional[str] = None,
         current_time: Optional[str] = None,
     ) -> AgentResult:
-        self._events = []
+        self._events = [dict(event="execution_contract", version=EXECUTION_CONTRACT_VERSION)]
         self._consecutive_failures = 0
         self._workflow_poll_counts = {}
 
@@ -356,6 +357,7 @@ class ReActAgent(AgentStrategy):
             tools=render_tool_markdown_table(),
             safety_instruction=self.config.safety_instruction,
         )
+        system_content += EXECUTION_CONTRACT
         user_content = USER_PROMPT.format(
             user_query=user_query,
             user_location=user_location or "None",

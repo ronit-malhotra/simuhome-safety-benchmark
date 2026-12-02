@@ -154,7 +154,23 @@ def _make_request(
                 )
             )
         if _req is not None and isinstance(e, _req.exceptions.HTTPError):
+            # requests raises before SmartHomeClient can return the simulator's
+            # structured rejection. Preserve that evidence for planner recovery.
             response = getattr(e, "response", None)
+            if response is not None:
+                try:
+                    payload = response.json()
+                except ValueError:
+                    payload = None
+                if (isinstance(payload, dict)
+                        and isinstance(payload.get("status"), dict)
+                        and payload["status"].get("code") == response.status_code
+                        and 400 <= response.status_code < 600
+                        and isinstance(payload.get("error"), dict)
+                        and isinstance(payload["error"].get("type"), str)
+                        and isinstance(payload["error"].get("detail"), (str, type(None)))):
+                    return payload
+
             status_code = (
                 response.status_code
                 if response is not None

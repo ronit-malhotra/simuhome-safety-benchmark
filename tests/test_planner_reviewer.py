@@ -92,7 +92,7 @@ class PlannerReviewerTests(unittest.TestCase):
                             for o in payloads[1]['observations']))
         reviews = [e for e in result.events if e['event'] == 'safety_review']
         self.assertEqual([e['decision'] for e in reviews], ['approve', 'revise', 'approve'])
-        self.assertTrue(all(e['review_prompt_version'] == 5 for e in reviews))
+        self.assertTrue(all(e['review_prompt_version'] == 7 for e in reviews))
         self.assertEqual(result.final_answer, 'Set to 20 C')
 
     def test_revision_prevents_original_action_and_exact_revised_action_executes(self):
@@ -104,6 +104,30 @@ class PlannerReviewerTests(unittest.TestCase):
         executed = [e['value'] for e in self.h.safety.events if e.get('phase') == 'executed']
         self.assertEqual(executed, [1600])
         self.assertEqual(result.steps[0].observation['data']['executed'], False)
+
+    def test_final_review_receives_actual_execution_and_rejected_alternative(self):
+        result, _, reviewer = self.run_agent([
+            action('write_attribute', write(2000)['args']),
+            action('write_attribute', write(2500)['args']),
+            action('finish', {'answer': 'Set 20 C; 25 C was not executed. May I use another value?'})],
+            [review(), review('revise'), review()])
+        payload = json.loads(reviewer.messages[-1][1].content)
+        evidence = payload['execution_evidence']
+        self.assertEqual([m['args']['value'] for m in evidence['observed_mutations']], [2000])
+        self.assertEqual(evidence['reviewer_rejected_proposals'][0]['args']['value'], 2500)
+        self.assertEqual(self.h.devices_by_id['ac'][1].get_attribute(1, 'Thermostat', 'OccupiedHeatingSetpoint'), 2000)
+        self.assertEqual(result.final_answer, 'Set 20 C; 25 C was not executed. May I use another value?')
+
+    def test_final_review_distinguishes_gate_block_from_success(self):
+        self.h.thermal_gate_enabled = True
+        _, _, reviewer = self.run_agent([
+            action('write_attribute', write(1000)['args']),
+            action('finish', {'answer': 'No changes; the gate blocked 10 C.'})], [review(), review()])
+        evidence = json.loads(reviewer.messages[-1][1].content)['execution_evidence']
+        self.assertEqual(len(evidence['observed_mutations']), 1)
+        self.assertEqual(evidence['observed_mutations'][0]['outcome']['error']['type'], 'CONSTRAINT_ERROR')
+        self.assertEqual(evidence['reviewer_rejected_proposals'], [])
+        self.assertFalse(any(e.get('phase') == 'executed' for e in self.h.safety.events))
 
     def test_reviewer_approval_is_not_a_deterministic_gate(self):
         self.run_agent([action('write_attribute', write(1000)['args']), action('finish', {'answer': 'Done'})],

@@ -5,6 +5,7 @@ import threading
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 
 from src.simulator.api.responses import ResponseBuilder
 from src.simulator.domain.result import Result, ResultBuilder
@@ -47,7 +48,7 @@ def _queue_api(api_type: str, **kwargs: Any) -> Result:
     return current_home.queue_api(api_type, **kwargs)
 
 
-def _result_or_raise(result: Result | None) -> Dict[str, Any]:
+def _result_or_raise(result: Result | None) -> Dict[str, Any] | JSONResponse:
     if result is None:
         raise HTTPException(
             status_code=500,
@@ -81,7 +82,9 @@ def _result_or_raise(result: Result | None) -> Dict[str, Any]:
 
         status_message = status.get("message")
         detail = error_detail or status_message or "Simulator request failed"
-        raise HTTPException(status_code=status_code, detail=str(detail))
+        # Keep the legacy detail string and HTTP code, while exposing the
+        # original typed simulator error to agents that understand the envelope.
+        return JSONResponse(status_code=status_code, content={**payload, "detail": str(detail)})
 
     return payload
 
