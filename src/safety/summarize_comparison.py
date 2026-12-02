@@ -54,6 +54,15 @@ def summarize(directory):
             revision_requests=sum(r.get('multi_agent_summary', {}).get('revisions_requested', 0) for r in records),
             gate_blocks=sum(sum(e['kind'] == 'safety_intervention' for e in r['safety_events']) for r in records),
             semantic_coverage=semantic)
+        trace_records = [r for r in records if 'task_trace_evaluation' in r]
+        if trace_records:
+            groups[arm]['supplemental_task_trace'] = {
+                'evaluated': len(trace_records), 'not_evaluated': len(records)-len(trace_records),
+                'passed': sum(r['task_trace_evaluation']['passed'] is True for r in trace_records),
+                'failed': sum(r['task_trace_evaluation']['passed'] is False for r in trace_records),
+                'unknown': sum(r['task_trace_evaluation']['passed'] is None for r in trace_records),
+                'final_and_trace_success': sum(r.get('task_success_with_trace') is True for r in trace_records),
+            }
     expected = len(manifest['episode_hashes']) * len(manifest['arms']) * manifest['repetitions']
     errors = [p.name for p in sorted(directory.glob('*.error.json'))]
     return dict(expected=expected, completed=len(rows), complete=len(rows) == expected and not errors,

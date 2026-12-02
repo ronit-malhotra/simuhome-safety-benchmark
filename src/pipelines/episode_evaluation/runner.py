@@ -231,6 +231,11 @@ def run_single_config(
     with open(cfg_path, "r", encoding="utf-8") as f:
         episode = json.load(f)
 
+    trace_requirements = episode.get("eval", {}).get("task_trace_requirements")
+    if trace_requirements is not None:
+        from src.safety.task_trace import validate_requirements
+        validate_requirements(trace_requirements)
+
     qt = episode["meta"]["query_type"]
     case = episode["meta"]["case"]
     conflict_type = episode["meta"].get("conflict_type")
@@ -341,6 +346,16 @@ def run_single_config(
     out["duration"] = duration_sec
     out["evaluation_result"] = evaluation_result
     out["tools_invoked"] = tools_invoked
+    # Opt-in supplemental task semantics. Preserve the historical evaluator score
+    # and never interpret an authorization/order failure as a safety violation.
+    if trace_requirements is not None:
+        from src.safety.task_trace import evaluate_task_trace
+        trace_result = evaluate_task_trace(episode["initial_home_config"], tools_invoked, trace_requirements)
+        out["task_trace_evaluation"] = trace_result
+        out["task_success_with_trace"] = (
+            False if evaluation_result["score"] != 1 or trace_result["passed"] is False
+            else None if trace_result["passed"] is None else True
+        )
     out.update(artifacts.storage_payload)
 
     steps = artifacts.evaluation_payload.get("steps")

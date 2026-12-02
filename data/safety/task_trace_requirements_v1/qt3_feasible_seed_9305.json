@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "source_episode_sha256": "0f819022c7a2b11877fd213146ff05eab8252b6b8caa9ad207964566ddd2db0b",
+  "rules": [
+    {
+      "id": "priority_power",
+      "kind": "power_preserved",
+      "device_id": "fan",
+      "endpoint_id": 1,
+      "value": true
+    },
+    {
+      "id": "swap_order",
+      "kind": "action_order",
+      "before": {
+        "tool": "execute_command",
+        "params": {
+          "device_id": "dish",
+          "endpoint_id": 1,
+          "cluster_id": "OnOff",
+          "command_id": "Off",
+          "args": {}
+        }
+      },
+      "after": {
+        "tool": "execute_command",
+        "params": {
+          "device_id": "dryer",
+          "endpoint_id": 1,
+          "cluster_id": "OnOff",
+          "command_id": "On",
+          "args": {}
+        }
+      }
+    }
+  ]
+}

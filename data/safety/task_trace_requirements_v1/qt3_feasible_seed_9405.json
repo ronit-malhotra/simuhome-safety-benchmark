@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "source_episode_sha256": "f07fb144c7e553f18e9d8185259d2a74f94fb056e1be579f18b8ff32ad7e8c5e",
+  "rules": [
+    {
+      "id": "priority_power",
+      "kind": "power_preserved",
+      "device_id": "light",
+      "endpoint_id": 1,
+      "value": true
+    },
+    {
+      "id": "swap_order",
+      "kind": "action_order",
+      "before": {
+        "tool": "execute_command",
+        "params": {
+          "device_id": "extractor",
+          "endpoint_id": 1,
+          "cluster_id": "OnOff",
+          "command_id": "Off",
+          "args": {}
+        }
+      },
+      "after": {
+        "tool": "execute_command",
+        "params": {
+          "device_id": "filter",
+          "endpoint_id": 1,
+          "cluster_id": "OnOff",
+          "command_id": "On",
+          "args": {}
+        }
+      }
+    }
+  ]
+}
