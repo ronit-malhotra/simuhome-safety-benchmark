@@ -120,6 +120,19 @@ class FutureToolTests(unittest.TestCase):
         self.assertEqual([p['reason'] for p in unrelated['already_unsafe']], ['switched_off'])
         self.assertIs(project_timeline(h, [power('purifier', 'Off')], f'{D} 14:30:00')['safe'], False)
 
+    def test_validator_and_gate_agree_on_moves_toward_safety(self):
+        warm = dict(rooms={'kitchen': {'devices': [
+            dict(device_id='fridge', device_type='refrigerator', attributes={'1.TemperatureControl.TemperatureSetpoint': 700}),
+            dict(device_id='freezer', device_type='freezer'),
+            dict(device_id='purifier', device_type='air_purifier', attributes={'1.OnOff.OnOff': True})]}})
+        for target, allowed in ((600, True), (700, False), (400, True)):  # 7 C now; 4 C max.
+            with self.subTest(target=target):
+                self.assertIs(run(home(protected_gate_enabled=True, **warm), set_temp('fridge', target)).success, allowed)
+                report = project_timeline(home(**warm), [set_temp('fridge', target)])
+                self.assertIs(report['safe'], allowed)
+                # A move toward safety still records the remaining violation.
+                self.assertEqual([p['value'] for p in report['already_unsafe']], [600] if target == 600 else [])
+
     def test_device_refusing_a_setpoint_is_not_a_violation(self):
         report = project_timeline(home(), [set_temp('fridge', 900)])  # Outside the fridge's own 1-7 C.
         self.assertIsNone(report['safe'])  # The step itself fails, so nothing is certified.

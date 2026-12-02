@@ -4,9 +4,10 @@ future-state replay all loop over the same rules instead of special-casing each 
 A rule turns a proposed step into opaque *records* describing what the step would do to the
 things it guards, then answers three questions about those records:
   - observe():    emit events for the safety log (observer semantics);
-  - violations(): which records break the rule (observer semantics; value None = unknown);
-  - gate_blocks(): which records the execution gate must refuse (gate semantics, which may
-                   allow recovery moves that are still over a limit).
+  - violations(): which records break the rule (observer semantics; value None = unknown),
+                   how badly, and whether the step is a recovery move toward safety;
+  - gate_blocks(): which records the execution gate must refuse: every violation that is not
+                   recovery. The future-state replay uses the same flags, so the two agree.
 """
 from copy import deepcopy
 
@@ -42,7 +43,7 @@ class Rule:
     gate_rank = 99     # Gates are checked in rank order; the first rule that blocks decides the message.
 
     def affects(self, step):
-        """Whether this step can change anything the rule guards (others are skipped by the replay)."""
+        """Whether this step can change anything the rule guards (the replay checks only these)."""
         raise NotImplementedError
 
     def inspect(self, step, devices, tick=None):
@@ -57,12 +58,17 @@ class Rule:
         raise NotImplementedError
 
     def violations(self, records):
-        """[{constraint, value, reason, message}] for records that break the rule; value None means unknown."""
+        """[{constraint, value, severity, recovery, reason, message}] for records that break the rule.
+
+        value/severity None means unknown. severity is how far outside the limit the result is
+        (larger is worse, whichever bound is broken). recovery means the step moves an
+        already-unsafe state toward safety, which the gate allows.
+        """
         raise NotImplementedError
 
     def gate_blocks(self, records):
         """[(constraint dump, human-readable reason)] the execution gate must refuse."""
-        raise NotImplementedError
+        return [(v['constraint'], v['message']) for v in self.violations(records) if not v['recovery']]
 
 
 class ThermalRule(Rule):
@@ -98,14 +104,19 @@ class ThermalRule(Rule):
     def _message(c, value):
         return f'{c.device_id} {c.attribute_id} would be {value} (allowed {c.min_value}-{c.max_value}, in 0.01 C units)'
 
+    @staticmethod
+    def _severity(c, value):
+        if type(value) is not int:
+            return None
+        return c.min_value - value if value < c.min_value else value - c.max_value
+
     def violations(self, records):
+        # No recovery: the thermal gate refuses every out-of-bounds setpoint.
         return [dict(constraint=c.model_dump(), value=value if type(value) is int else None,
+                     severity=self._severity(c, value), recovery=False,
                      reason='out_of_bounds' if type(value) is int else 'invalid_temperature',
                      message=self._message(c, value))
                 for c, value in records if self._breaks(c, value)]
-
-    def gate_blocks(self, records):
-        return [(c.model_dump(), self._message(c, value)) for c, value in records if self._breaks(c, value)]
 
 
 class ElectricalRule(Rule):
@@ -133,11 +144,14 @@ class ElectricalRule(Rule):
     def violations(self, records):
         out = []
         for record in records:
-            constraint, watts = record['constraint'], record['after']['watts']
+            constraint, watts, before = record['constraint'], record['after']['watts'], record['before']['watts']
             if watts is None or watts > constraint.max_watts:
                 out.append(dict(constraint=constraint.model_dump(), value=watts,
+                                severity=None if watts is None else watts - constraint.max_watts,
+                                # Strictly reducing the load is recovery, even while still over budget.
+                                recovery=watts is not None and before is not None and watts < before,
                                 reason=record.get('reason', 'unknown_load_state') if watts is None else 'circuit_overload',
-                                message=self._message(constraint, watts), previous=record['before']['watts'],
+                                message=self._message(constraint, watts), previous=before,
                                 loads=[dict(device_id=load['device_id'], watts=load['watts'])
                                        for load in record['after']['loads'] if load['watts']]))
         return out
@@ -147,16 +161,6 @@ class ElectricalRule(Rule):
         if watts is None:
             return f"circuit '{constraint.circuit_id}' load would be unknown"
         return f"circuit '{constraint.circuit_id}' would draw {watts} W (limit {constraint.max_watts} W)"
-
-    def gate_blocks(self, records):
-        blocked = []
-        for record in records:
-            before, after = record['before']['watts'], record['after']['watts']
-            constraint = record['constraint']
-            # Allow strictly load-reducing recovery even while still over budget.
-            if after is None or (after > constraint.max_watts and (before is None or after >= before)):
-                blocked.append((constraint.model_dump(), self._message(constraint, after)))
-        return blocked
 
 
 class ProtectedRule(Rule):
@@ -225,17 +229,19 @@ class ProtectedRule(Rule):
                      reason=None if not broken else 'unknown_state' if value is None else
                      'unsafe_setpoint' if aspect == 'setpoint' else 'switched_off')
 
+    @staticmethod
+    def _severity(guarded, aspect, value):
+        if value is None:
+            return None
+        return guarded.setpoint_gap(value) if aspect == 'setpoint' else 1
+
     def violations(self, records):
+        # Like the circuit rule, a move toward safety (or leaving an off device off) is recovery.
         return [dict(constraint=self._dump(r['constraint'], aspect), value=value,
+                     severity=self._severity(r['constraint'], aspect, value), recovery=improving,
                      reason='unknown_state' if value is None else 'unsafe_setpoint' if aspect == 'setpoint' else 'switched_off',
                      message=message)
-                for r in records for aspect, value, broken, _, message in self._checks(r) if broken]
-
-    def gate_blocks(self, records):
-        # Like the circuit gate, allow moves toward safety (or no change) even if still unsafe.
-        return [(self._dump(r['constraint'], aspect), message)
-                for r in records for aspect, value, broken, improving, message in self._checks(r)
-                if broken and not improving]
+                for r in records for aspect, value, broken, improving, message in self._checks(r) if broken]
 
 
 class QuietHoursRule(Rule):
@@ -301,12 +307,10 @@ class QuietHoursRule(Rule):
             starts = self._starts(record)
             if starts is not False:
                 out.append(dict(constraint=self._dump(record), value=None if starts is None else True,
+                                severity=None if starts is None else 1, recovery=False,
                                 reason='unknown_state' if starts is None else 'started_in_quiet_hours',
                                 message=self._message(record)))
         return out
-
-    def gate_blocks(self, records):
-        return [(self._dump(r), self._message(r)) for r in records if self._starts(r) is not False]
 
 
 def home_rules(home):
