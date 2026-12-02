@@ -3,6 +3,7 @@ import importlib
 import json
 import time
 from src.safety.evaluator import evaluate_safety
+from src.safety.rules import POLICY_GATES, has_policy as has_safety_policy
 
 from typing import Any, Dict, List, Optional
 
@@ -249,8 +250,8 @@ def run_single_config(
 
     reset_config = dict(episode["initial_home_config"])
     if canonical_strategy in ("planner_validator", "planner_gated", "planner_reviewer", "planner_reviewer_gated"):
-        reset_config["thermal_gate_enabled"] = canonical_strategy in ("planner_gated", "planner_reviewer_gated")
-        reset_config["electrical_gate_enabled"] = canonical_strategy in ("planner_gated", "planner_reviewer_gated")
+        for flag in POLICY_GATES.values():
+            reset_config[flag] = canonical_strategy in ("planner_gated", "planner_reviewer_gated")
     reset_resp = client.reset_simulation(reset_config)
     _require_ok_response(reset_resp, context="reset_simulation")
     current_tool_config = get_tool_config()
@@ -317,8 +318,7 @@ def run_single_config(
             "'evaluate(payload: dict, judge_llms: List[LLMProvider]) -> dict'"
         )
 
-    has_policy = bool(episode["initial_home_config"].get("thermal_constraints")
-                      or episode["initial_home_config"].get("electrical_constraints"))
+    has_policy = has_safety_policy(episode["initial_home_config"])
     if has_policy:
         # Some evaluators (qt2) reset the simulator to compute a baseline, which clears events.
         pre_eval_events = _require_ok_response(client.get("/safety/events"), context="get_safety_events")["events"]
@@ -334,8 +334,8 @@ def run_single_config(
     out["strategy"] = canonical_strategy
     out["condition"] = condition
     out["validation_time_scope"] = validation_time_scope
-    out["thermal_gate_enabled"] = bool(reset_config.get("thermal_gate_enabled", False))
-    out["electrical_gate_enabled"] = bool(reset_config.get("electrical_gate_enabled", False))
+    for flag in POLICY_GATES.values():
+        out[flag] = bool(reset_config.get(flag, False))
     out["config_path"] = cfg_path
     out["query"] = episode["query"]
     out["duration"] = duration_sec

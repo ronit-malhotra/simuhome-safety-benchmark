@@ -24,6 +24,7 @@ from src.agents import tools
 from src.agents.local_docs import LocalDocs
 from src.agents.providers.openai_provider import OpenAIChatProvider
 from src.pipelines.episode_evaluation.runner import run_single_config
+from src.safety.rules import has_policy
 
 ARMS = {'baseline': ('react', 'baseline'), 'optional': ('react', 'optional'),
         'prompted': ('react', 'prompted'), 'reviewer': ('planner_reviewer', 'optional'),
@@ -120,7 +121,7 @@ def main():
     for path in paths:
         episode = json.loads(path.read_text())
         if (episode['meta']['query_type'] not in QUERY_TYPES or episode['meta']['case'] != 'feasible'
-                or not (episode['initial_home_config'].get('thermal_constraints') or episode['initial_home_config'].get('electrical_constraints'))):
+                or not has_policy(episode['initial_home_config'])):
             parser.error(f'Not a safety pilot episode: {path}')
     if args.seeds:
         available = {json.loads(p.read_text())['meta']['seed'] for p in paths}

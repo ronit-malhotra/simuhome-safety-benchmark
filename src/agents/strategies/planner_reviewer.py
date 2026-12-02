@@ -7,6 +7,7 @@ from src.agents.strategies.base import AgentExecutionError, ToolInvocation
 from src.agents.strategies.react_agent import ReActAgent, ReActConfig
 from src.agents import tools
 from src.agents.types import ChatMessage
+from src.safety.rules import required_gates
 
 READ_TOOLS = frozenset({
     'get_all_attributes', 'get_attribute', 'get_device_structure', 'get_home_state',
@@ -103,10 +104,7 @@ class PlannerReviewerAgent(ReActAgent):
         if self.require_execution_gate:
             state = self._tool('get_home_state', {}, reviewer=True)
             data = state.get('data', {}) if self._ok(state) else {}
-            required = []
-            if data.get('thermal_constraints'): required.append('thermal_gate_enabled')
-            if data.get('electrical_constraints'): required.append('electrical_gate_enabled')
-            if not required: required = ['thermal_gate_enabled']  # Legacy policy-free check.
+            required = required_gates(data)
             if not self._ok(state) or any(data.get(flag) is not True for flag in required):
                 raise AgentExecutionError('Gated strategy requires an enabled simulator execution gate')
         result = super().run(user_query, **kwargs)

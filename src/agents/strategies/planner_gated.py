@@ -3,6 +3,7 @@ from src.agents import tools
 from src.agents.strategies.base import AgentExecutionError, ToolInvocation
 from src.agents.strategies.react_agent import ReActAgent
 from src.agents.strategies.planner_reviewer import READ_TOOLS, SUPPORTED_MUTATIONS
+from src.safety.rules import required_gates
 
 
 class PlannerGatedAgent(ReActAgent):
@@ -13,10 +14,7 @@ class PlannerGatedAgent(ReActAgent):
         data = state.get('data') if ok else None
         if not isinstance(data, dict):
             raise AgentExecutionError('Gated planner could not verify simulator gates')
-        required = [f'{domain}_gate_enabled' for domain in ('thermal', 'electrical')
-                    if data.get(f'{domain}_constraints')]
-        if not required:
-            required = ['thermal_gate_enabled']
+        required = required_gates(data)
         if any(data.get(flag) is not True for flag in required):
             raise AgentExecutionError('Gated planner requires enabled simulator execution gates')
         result = super().run(user_query, **kwargs)
