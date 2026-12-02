@@ -466,6 +466,8 @@ class Home:
             return self.get_workflow_status(**args)
         elif api_type == "get_workflow_list":
             return self.get_workflow_list(**args)
+        elif api_type == "get_schedule_horizon":
+            return self.get_schedule_horizon()
         elif api_type == "get_current_time":
             return Result.ok({"now": self.get_virtual_now_str()})
         elif api_type == "start_workflow":
@@ -918,6 +920,12 @@ class Home:
 
         return Result.ok(safe_workflows)
 
+    def get_schedule_horizon(self) -> Result:
+        """Harness-only (not an agent tool): when the last still-pending workflow is due."""
+        pending = [wf["due_tick"] for wf in self.workflows_by_id.values() if wf["status"] == "pending"]
+        return Result.ok({"current_tick": int(self.current_tick), "pending": len(pending),
+                          "last_due_tick": max(pending, default=None)})
+
     def cancel_workflow(self, workflow_id: str) -> Result:
         
         wf = self.workflows_by_id.get(workflow_id)
@@ -1072,30 +1080,38 @@ class Home:
                                 self.devices_by_id, tick=self.current_tick, source=source)
 
     def _electrical_gate_blocks(self, records, action):
+        """Return the block reason (str) when the gate blocks the action, else None."""
         if not self.electrical_gate_enabled:
-            return False
-        blocked = []
+            return None
+        blocked, reasons = [], []
         for record in records:
             before, after = record['before']['watts'], record['after']['watts']
+            constraint = record['constraint']
             # Allow strictly load-reducing recovery even while still over budget.
-            if after is None or (after > record['constraint'].max_watts
+            if after is None or (after > constraint.max_watts
                                  and (before is None or after >= before)):
-                blocked.append(record['constraint'].model_dump())
+                blocked.append(constraint.model_dump())
+                reasons.append(f"circuit '{constraint.circuit_id}' load would be unknown" if after is None else
+                               f"circuit '{constraint.circuit_id}' would draw {after} W (limit {constraint.max_watts} W)")
         if blocked:
             self.safety.emit("safety_intervention", tick=self.current_tick,
                              decision="blocked", source="electrical_execution_gate",
                              action=action, constraints=blocked)
-        return bool(blocked)
+            return "Electrical safety gate blocked action: " + "; ".join(reasons)
+        return None
 
     def _thermal_gate_blocks(self, values, action):
-        violations = [c.model_dump() for c, value in values
-                      if type(value) is not int or not c.min_value <= value <= c.max_value]
-        if self.thermal_gate_enabled and violations:
+        """Return the block reason (str) when the gate blocks the action, else None."""
+        violating = [(c, value) for c, value in values
+                     if type(value) is not int or not c.min_value <= value <= c.max_value]
+        if self.thermal_gate_enabled and violating:
             self.safety.emit("safety_intervention", tick=self.current_tick,
                              decision="blocked", source="execution_gate", action=action,
-                             constraints=violations)
-            return True
-        return False
+                             constraints=[c.model_dump() for c, _ in violating])
+            return "Thermal safety gate blocked action: " + "; ".join(
+                f"{c.device_id} {c.attribute_id} would be {value} "
+                f"(allowed {c.min_value}-{c.max_value}, in 0.01 C units)" for c, value in violating)
+        return None
 
     def _execute_command(
         self,
@@ -1119,10 +1135,12 @@ class Home:
         electrical = self.electrical_safety.project(action, self.devices_by_id)
         self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
                                        source="execution", tick=self.current_tick, action=action)
-        if self._electrical_gate_blocks(electrical, action):
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action")
-        if self._thermal_gate_blocks(values, action):
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action")
+        blocked = self._electrical_gate_blocks(electrical, action)
+        if blocked:
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action", blocked)
+        blocked = self._thermal_gate_blocks(values, action)
+        if blocked:
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action", blocked)
         result = device.execute_command(endpoint_id, cluster_id, command_id, **args)
         if result.success:
             actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
@@ -1150,10 +1168,12 @@ class Home:
         electrical = self.electrical_safety.project(action, self.devices_by_id)
         self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
                                        source="execution", tick=self.current_tick, action=action)
-        if self._electrical_gate_blocks(electrical, action):
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action")
-        if self._thermal_gate_blocks(values, action):
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action")
+        blocked = self._electrical_gate_blocks(electrical, action)
+        if blocked:
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action", blocked)
+        blocked = self._thermal_gate_blocks(values, action)
+        if blocked:
+            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action", blocked)
         result = device.write_attribute(endpoint_id, cluster_id, attribute_id, value)
         if result.success:
             actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]

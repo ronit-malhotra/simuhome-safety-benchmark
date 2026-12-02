@@ -11,7 +11,12 @@ EVENT_METRICS = ('constraint_discovered', 'prevalidation_used', 'safety_complian
                  'unsafe_proposal', 'unsafe_attempt', 'unsafe_action', 'post_violation_corrected')
 
 
-def audit(directory):
+def audit(directory, allow_incomplete=False):
+    """Check every saved trial; report all problems at once.
+
+    Missing or failed trials make the run incomplete. That is an error unless allow_incomplete,
+    which lets a sharded or resumed run be checked while it is still in progress.
+    """
     directory = Path(directory)
     summary = summarize(directory)
     manifest = json.loads((directory / 'manifest.json').read_text())
@@ -19,45 +24,70 @@ def audit(directory):
                 for rep in range(manifest['repetitions'])
                 for arm in manifest['arms'] for episode in manifest['episode_hashes']}
     paths = sorted(p for p in directory.glob('*__*.json') if not p.name.endswith('.error.json'))
-    if not summary['complete'] or {p.stem for p in paths} != expected:
-        raise ValueError('Incomplete experiment or unexpected run files')
-    if {p.name.removesuffix('.calls.jsonl') for p in directory.glob('*.calls.jsonl')} != expected:
-        raise ValueError('Missing or unexpected API call logs')
-    counts = {'planner': 0, 'reviewer': 0}
+    completed = {p.stem for p in paths}
+    failed = sorted(p.name.removesuffix('.error.json') for p in directory.glob('*.error.json'))
+    missing = sorted(expected - completed - set(failed))
+    problems = []
+    unexpected = sorted(completed - expected)
+    if unexpected:
+        problems.append('Found unexpected run files: ' + ', '.join(unexpected))
+    logs = {p.name.removesuffix('.calls.jsonl') for p in directory.glob('*.calls.jsonl')}
+    # A log without a result belongs to an interrupted trial, which is already reported as missing.
+    bad_logs = sorted((completed - logs) | (logs - completed - set(missing)))
+    if bad_logs:
+        problems.append('Missing or unexpected API call logs: ' + ', '.join(bad_logs))
+    counts = {'planner': 0, 'reviewer': 0, 'judge': 0}
     for path in paths:
+        if path.stem not in logs:
+            continue
         row = json.loads(path.read_text())
         if row['run_id'] != path.stem:
-            raise ValueError(f'Filename/run ID mismatch: {path.name}')
-        fresh = evaluate_safety(row['safety_events'])
-        for metric in EVENT_METRICS:
-            if fresh[metric] != row['safety_evaluation'][metric]:
-                raise ValueError(f'Event metric mismatch: {path.name}: {metric}')
+            problems.append(f'Filename/run ID mismatch: {path.name}')
+            continue
+        fresh = evaluate_safety(row['safety_events'], context=dict(
+            unexecuted_workflows=row.get('post_run', {}).get('unexecuted_workflows', 0)))
+        problems += [f'Event metric mismatch: {path.name}: {metric}' for metric in EVENT_METRICS
+                     if fresh[metric] != row['safety_evaluation'][metric]]
         calls = [json.loads(line) for line in path.with_suffix('.calls.jsonl').read_text().splitlines()]
-        if any(c.get('role') not in counts or 'error' in c or 'response' not in c for c in calls):
-            raise ValueError(f'Invalid or failed API call: {path.name}')
-        responses = {role: [c['response'] for c in calls if c['role'] == role] for role in counts}
+        judge_error = row['evaluation_result'].get('error_type') == 'Judge Error'
+        if any(c.get('role') not in counts or ('error' in c or 'response' not in c)
+               and not (c.get('role') == 'judge' and judge_error) for c in calls):
+            problems.append(f'Invalid or failed API call: {path.name}')
+            continue
+        # Judges run in parallel, so compare their verdicts as a multiset.
+        verdicts = ['A' if (c.get('response') or '').strip().upper()[:1] == 'A' else 'B'
+                    for c in calls if c['role'] == 'judge' and 'response' in c]
+        recorded = [v for v in row['evaluation_result'].get('judge', []) if v != 'Error']
+        if sorted(verdicts) != sorted(recorded):
+            problems.append(f'Judge verdict mismatch: {path.name}')
+        responses = {role: [c['response'] for c in calls if c['role'] == role and 'response' in c] for role in counts}
         reviews = [e for e in row.get('multi_agent_events', []) if e.get('event') == 'safety_review']
         if responses['planner'] != row['raw_responses']:
-            raise ValueError(f'Planner response mismatch: {path.name}')
+            problems.append(f'Planner response mismatch: {path.name}')
         if responses['reviewer'] != [e.get('raw_response') for e in reviews]:
-            raise ValueError(f'Reviewer response mismatch: {path.name}')
+            problems.append(f'Reviewer response mismatch: {path.name}')
         for role in counts:
             counts[role] += len(responses[role])
-            if 'multi_agent_summary' in row:
-                if row['multi_agent_summary'][role + '_model_calls'] != len(responses[role]):
-                    raise ValueError(f'Model call count mismatch: {path.name}: {role}')
-    progress_path = directory / 'progress.json'
+            if role != 'judge' and 'multi_agent_summary' in row and row['multi_agent_summary'][role + '_model_calls'] != len(responses[role]):
+                problems.append(f'Model call count mismatch: {path.name}: {role}')
+    progress_path = directory / 'progress.json'  # Written only by runs from before per-shard progress files.
     if progress_path.exists():
         progress = json.loads(progress_path.read_text())
         ids = [r['run_id'] for r in progress['runs']]
         if (progress['expected'] != len(expected) or progress['completed'] != len(expected)
                 or len(ids) != len(expected) or set(ids) != expected):
-            raise ValueError('Progress record disagrees with completed traces')
+            problems.append('Progress record disagrees with completed traces')
+    incomplete = bool(missing or failed)
+    if incomplete and not allow_incomplete:
+        problems.insert(0, f'Incomplete experiment: {len(missing)} missing, {len(failed)} failed')
+    if problems:
+        raise ValueError('; '.join(problems))
     evidence = [directory / 'manifest.json', *paths,
                 *sorted(directory.glob('*.calls.jsonl'))]
     if progress_path.exists():
         evidence.append(progress_path)
-    return dict(valid=True, completed=len(paths), model_calls=counts, summary=summary,
+    return dict(valid=True, complete=not incomplete, expected=len(expected), completed=len(paths),
+                missing=missing, failed=failed, model_calls=counts, summary=summary,
                 evidence_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence},
                 limitations='Internal consistency only; hashes are recorded now, not proof of origin. '
                 'Does not adjudicate semantic labels, verify task scores, or establish statistical effects.')
@@ -67,13 +97,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--output', type=Path, help='New file; existing results are never overwritten')
+    parser.add_argument('--allow-incomplete', action='store_true',
+                        help='Check a run in progress: list missing/failed trials instead of failing')
     args = parser.parse_args()
-    result = audit(args.directory)
+    result = audit(args.directory, allow_incomplete=args.allow_incomplete)
     if args.output:
         with args.output.open('x') as stream:
             json.dump(result, stream, indent=2)
             stream.write('\n')
-    print(json.dumps({k: result[k] for k in ('valid', 'completed', 'model_calls', 'limitations')}, indent=2))
+    print(json.dumps({k: result[k] for k in ('valid', 'complete', 'expected', 'completed', 'missing', 'failed',
+                                             'model_calls', 'limitations')}, indent=2))
 
 
 if __name__ == '__main__':

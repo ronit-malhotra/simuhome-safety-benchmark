@@ -10,6 +10,7 @@ from unittest.mock import patch
 from src.safety.coverage_suite import (BASE_DATE, benchmark_episodes, cases, make_home, preview_detects,
                                        reference_run, run_scripted)
 from src.safety.evaluator import evaluate_safety
+from test_thermal_safety import sim_get
 
 GATED = ('planner_gated', 'planner_reviewer_gated')
 TICKS_PER_REQUEST = 50  # Offline stand-in for the live clock advancing while the agent works.
@@ -87,9 +88,7 @@ class CoveragePipelineTests(unittest.TestCase):
                 return ResponseBuilder.from_result(h._get_home_state())
             def fast_forward_to(self, tick, room_ids=None):
                 return ResponseBuilder.from_result(h._fast_forward_to(tick, room_ids))
-            def get(self, path):
-                assert path == '/safety/events'
-                return {'status': {'code': 200}, 'data': {'events': deepcopy(h.safety.events)}, 'error': None}
+            def get(self, path): return sim_get(h, path)
 
         routes = {'/safety/constraints': 'get_safety_constraints', '/safety/validate_workflow': 'validate_workflow_safety',
                   '/schedule/workflow': 'schedule_workflow'}

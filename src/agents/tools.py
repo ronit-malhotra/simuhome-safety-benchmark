@@ -152,16 +152,22 @@ def _make_request(
                 )
             )
         if _req is not None and isinstance(e, _req.exceptions.HTTPError):
+            response = getattr(e, "response", None)
             status_code = (
-                e.response.status_code
-                if getattr(e, "response", None) is not None
+                response.status_code
+                if response is not None
                 else int(HTTPStatus.BAD_REQUEST)
             )
+            # The simulator puts its reason (e.g. why a safety gate blocked an action) in the body.
+            try:
+                detail = response.json().get("detail") if response is not None else None
+            except ValueError:
+                detail = None
             return ResponseBuilder.from_result(
                 Result.fail(
                     ErrorCode.HTTP_ERROR,
                     "HTTP Error",
-                    f"{status_code}: {str(e)}",
+                    f"{status_code}: {detail if isinstance(detail, str) and detail else str(e)}",
                 )
             )
         return ResponseBuilder.from_result(

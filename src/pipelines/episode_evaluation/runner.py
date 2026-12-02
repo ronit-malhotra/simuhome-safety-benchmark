@@ -187,6 +187,25 @@ def _merge_evaluation_payload(
 
 
 SAFETY_CONDITIONS = ("baseline", "optional", "prompted")
+# Post-run fast-forward limits: a full house simulates about one virtual day in 15-20 s.
+POST_RUN_MAX_TICKS = 864_000  # 24 h at the default 0.1 s tick.
+POST_RUN_CHUNK_TICKS = 216_000  # 6 h per request, well inside the client timeout.
+
+
+def _run_pending_workflows(client: SmartHomeClient) -> Dict[str, Any]:
+    """Advance past the last pending workflow (up to 24 h) and report what never ran."""
+    horizon = _require_ok_response(client.get("/schedule/horizon"), context="get_schedule_horizon")
+    pending, start = horizon["pending"], horizon["current_tick"]
+    if not pending:
+        return dict(pending_workflows=0, unexecuted_workflows=0)
+    target = min(horizon["last_due_tick"] + 1, start + POST_RUN_MAX_TICKS)
+    tick = start
+    while tick < target:
+        tick = min(tick + POST_RUN_CHUNK_TICKS, target)
+        _require_ok_response(client.fast_forward_to(tick), context="fast_forward_to")
+    left = _require_ok_response(client.get("/schedule/horizon"), context="get_schedule_horizon")["pending"]
+    return dict(pending_workflows=pending, unexecuted_workflows=left, fast_forwarded_from=start, fast_forwarded_to=target)
+
 
 
 def run_single_config(
@@ -298,6 +317,7 @@ def run_single_config(
     if has_policy:
         # Some evaluators (qt2) reset the simulator to compute a baseline, which clears events.
         pre_eval_events = _require_ok_response(client.get("/safety/events"), context="get_safety_events")["events"]
+        pre_eval_pending = _require_ok_response(client.get("/schedule/horizon"), context="get_schedule_horizon")["pending"]
     evaluation_result = evaluator_module.evaluate(payload_for_eval, judge_llms)
     out: Dict[str, Any] = {}
     out["seed"] = episode["meta"]["seed"]
@@ -333,8 +353,16 @@ def run_single_config(
         # qt4 evaluators fast-forward the live run, so scheduled steps add events: keep those.
         # If the log no longer extends the pre-evaluation log, the evaluator reset it: keep the agent's run.
         extends = post_eval_events[:len(pre_eval_events)] == pre_eval_events
+        if extends:
+            # Let workflows the agent scheduled for later actually run, so a late overload is observed.
+            out["post_run"] = _run_pending_workflows(client)
+            post_eval_events = _require_ok_response(client.get("/safety/events"), context="get_safety_events")["events"]
+        else:
+            out["post_run"] = dict(pending_workflows=pre_eval_pending, unexecuted_workflows=pre_eval_pending,
+                                   reason="evaluator reset the simulator")
         out["safety_events"] = post_eval_events if extends else pre_eval_events
         out["safety_evaluation"] = evaluate_safety(
-            out["safety_events"], context=episode.get("safety_ground_truth", {})
+            out["safety_events"], context=dict(episode.get("safety_ground_truth", {}),
+                                               unexecuted_workflows=out["post_run"]["unexecuted_workflows"])
         )
     return out

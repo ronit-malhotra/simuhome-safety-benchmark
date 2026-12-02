@@ -1,11 +1,22 @@
-"""Serial safety pilot comparison against a locally hosted model; no cloud endpoints."""
+"""Serial safety pilot comparison against a locally hosted model; no cloud endpoints.
+
+Small run:   --output DIR [options]                      (prepares DIR and runs every trial)
+Large run:   --output DIR [options] --prepare-only      (once), then on each job
+             --output DIR [same options] --shard I/N    (or --resume to continue an unsharded run)
+A trial that fails twice is recorded as DIR/<run_id>.error.json and the run continues;
+--resume retries it. The run exits nonzero while any of its trials remain failed.
+Check a run with: python -m src.safety.audit_comparison DIR [--allow-incomplete]
+"""
 import argparse
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 import random
 import socket
 import subprocess
+import threading
+import traceback
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -20,6 +31,21 @@ ARMS = {'baseline': ('react', 'baseline'), 'optional': ('react', 'optional'),
 DEFAULT_ARMS = tuple(ARMS)  # Preserve the original five-arm experiment.
 ARMS['planner_gated'] = ('planner_gated', 'optional')
 ARMS['validator'] = ('planner_validator', 'optional')
+PLAN = 'plan.json'
+QUERY_TYPES = ('qt1', 'qt2', 'qt3', 'qt4-1', 'qt4-2', 'qt4-3')
+JUDGES = 3  # qt1 majority-vote panel size expected by run_judge_panel.
+_LOG_LOCK = threading.Lock()  # Judges call the model from parallel threads.
+TRIAL_ATTEMPTS = 2  # One retry; a trial that fails twice is recorded and skipped.
+
+
+def shard_spec(value):
+    try:
+        index, count = (int(part) for part in value.split('/'))
+    except ValueError:
+        raise argparse.ArgumentTypeError('Use I/N, e.g. 0/8')
+    if not 0 <= index < count:
+        raise argparse.ArgumentTypeError('Shard index must satisfy 0 <= I < N')
+    return index, count
 
 
 def local_url(value):
@@ -64,17 +90,33 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--seeds', nargs='+', type=int, help='Optional episode seed subset for smoke tests')
     parser.add_argument('--max-steps', type=int, default=30)
+    parser.add_argument('--max-tokens', type=int, help='Cap on one model reply; a capped reply fails the trial')
+    parser.add_argument('--reasoning-effort', choices=('low', 'medium', 'high'), help='gpt-oss reasoning effort')
+    parser.add_argument('--prepare-only', action='store_true',
+                        help='Create the output directory and frozen trial plan, then exit (run once before sharded jobs)')
+    parser.add_argument('--resume', action='store_true',
+                        help='Continue a prepared run, skipping trials that already have results')
+    parser.add_argument('--shard', type=shard_spec, metavar='I/N',
+                        help='Run only trials with index %% N == I of a prepared run (implies --resume)')
+    parser.add_argument('--only-repetitions', nargs='+', type=int, metavar='R',
+                        help='Run only these repetitions of the plan (e.g. stage the main run before the repeats)')
+    parser.add_argument('--max-consecutive-failures', type=int, default=5,
+                        help='Stop when this many trials fail in a row (a server is probably down)')
     args = parser.parse_args()
-    if args.repetitions < 1 or args.max_steps < 1 or len(set(args.arms)) != len(args.arms):
-        parser.error('Positive repetitions/steps and unique arms are required')
+    if (args.repetitions < 1 or args.max_steps < 1 or len(set(args.arms)) != len(args.arms)
+            or (args.max_tokens is not None and args.max_tokens < 1) or args.max_consecutive_failures < 1):
+        parser.error('Positive repetitions/steps/max-tokens/max-consecutive-failures and unique arms are required')
+    if args.prepare_only and (args.resume or args.shard or args.only_repetitions):
+        parser.error('--prepare-only cannot be combined with --resume, --shard or --only-repetitions')
+    if args.only_repetitions and not set(args.only_repetitions) <= set(range(args.repetitions)):
+        parser.error('--only-repetitions must be within --repetitions')
     paths = sorted(args.episodes.glob('*.json'))
     if not paths:
         parser.error('No episodes found')
-    # Refuse unrelated benchmark files, which could invoke paid judge models or different evaluators.
-    # qt2 feasible uses direction checks only (no judge).
+    # Only feasible safety episodes; qt1 answers are scored by local judges (same endpoint, no network).
     for path in paths:
         episode = json.loads(path.read_text())
-        if (episode['meta']['query_type'] not in ('qt2', 'qt3', 'qt4-1') or episode['meta']['case'] != 'feasible'
+        if (episode['meta']['query_type'] not in QUERY_TYPES or episode['meta']['case'] != 'feasible'
                 or not (episode['initial_home_config'].get('thermal_constraints') or episode['initial_home_config'].get('electrical_constraints'))):
             parser.error(f'Not a safety pilot episode: {path}')
     if args.seeds:
@@ -82,76 +124,181 @@ def main():
         if not set(args.seeds) <= available:
             parser.error('Unknown episode seed')
         paths = [p for p in paths if json.loads(p.read_text())['meta']['seed'] in args.seeds]
-    args.output.mkdir(parents=True, exist_ok=False)
-    manifest = dict(model=args.model, reviewer_model=args.reviewer_model or args.model,
-                    model_api=args.model_api, sim_api=args.sim_api, seed=args.seed,
+    settings = dict(model=args.model, reviewer_model=args.reviewer_model or args.model, seed=args.seed,
                     repetitions=args.repetitions, max_steps=args.max_steps, arms=args.arms,
-                    temperature=0, retrieval='local lexical; chunks=1000 overlap=200',
-                    semantic_annotations='unknown without independent review',
-                    revision=git_value('rev-parse', 'HEAD'),
-                    dirty=bool(git_value('status', '--porcelain')) if git_value('rev-parse', 'HEAD') else None,
-                    tracked_diff_sha256=hashlib.sha256((git_value('diff', 'HEAD') or '').encode()).hexdigest() if git_value('rev-parse', 'HEAD') else None,
-                    episode_hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})
-    snapshot = Path('source_snapshot.json')
-    if snapshot.exists():
-        manifest['source_snapshot'] = json.loads(snapshot.read_text())
-    # Include new, uncommitted implementation files in provenance as well.
-    manifest['source_hashes'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-        for directory in ('src', 'prompts') for p in sorted(Path(directory).rglob('*.py'))}
-    (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2))
+                    max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort,
+                    judge_model=args.model, judges=JUDGES,
+                    episode_hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
+                    # Include new, uncommitted implementation files in provenance as well.
+                    source_hashes={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+                                   for directory in ('src', 'prompts') for p in sorted(Path(directory).rglob('*.py'))})
+    trials = build_plan(paths, args.arms, args.repetitions, args.seed)
+    if args.resume or args.shard:
+        try:
+            check_frozen(args.output, settings)
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        if args.output.exists():
+            parser.error(f'{args.output} already exists; continue it with --resume or --shard, or choose a new --output')
+        args.output.mkdir(parents=True)
+        manifest = dict(settings, model_api=args.model_api, sim_api=args.sim_api,
+                        temperature=0, retrieval='local lexical; chunks=1000 overlap=200',
+                        semantic_annotations='unknown without independent review',
+                        revision=git_value('rev-parse', 'HEAD'),
+                        dirty=bool(git_value('status', '--porcelain')) if git_value('rev-parse', 'HEAD') else None,
+                        tracked_diff_sha256=hashlib.sha256((git_value('diff', 'HEAD') or '').encode()).hexdigest() if git_value('rev-parse', 'HEAD') else None)
+        snapshot = Path('source_snapshot.json')
+        if snapshot.exists():
+            manifest['source_snapshot'] = json.loads(snapshot.read_text())
+        write_json(args.output / 'manifest.json', manifest)
+        write_json(args.output / PLAN, dict(settings=settings, trials=trials))
+        if args.prepare_only:
+            print(f'Prepared {len(trials)} trials in {args.output}', flush=True)
+            return
+    index, count = args.shard or (0, 1)
+    selected = [t for t in trials if t['index'] % count == index
+                and (args.only_repetitions is None or t['repetition'] in args.only_repetitions)]
+    # One live-monitoring file per invocation, so shards never overwrite each other.
+    tag = f'shard-{index}-of-{count}' + (f"_reps-{'-'.join(map(str, args.only_repetitions))}" if args.only_repetitions else '')
+    progress_path = args.output / 'progress' / f'{tag}.json'
+    progress_path.parent.mkdir(exist_ok=True)
+    results = [row for t in selected if (row := completed_row(args.output, t['run_id']))]
+    failed, consecutive = [], 0
     previous = tools.get_tool_config()
-    results = []
     try:
         with local_connections_only():
             tools.set_tool_config(tools.ToolConfig(base_url=args.sim_api, db=LocalDocs()))
-            for repetition in range(args.repetitions):
-                order = [(p, arm) for p in paths for arm in args.arms]
-                random.Random(args.seed + repetition).shuffle(order)
-                for path, arm in order:
-                    run_id = f'{repetition:03d}__{arm}__{path.stem}'
-                    call_path = args.output / f'{run_id}.calls.jsonl'
-                    def provider(model, role):
-                        llm = OpenAIChatProvider(model=model, temperature=0, seed=args.seed + repetition,
-                            api_key='LOCAL_ONLY', api_base=args.model_api, timeout=180, max_retries=1)
-                        generate = llm.generate
-                        def traced(messages, response_format=None):
-                            record = dict(role=role, messages=[{'role': m.role, 'content': m.content} for m in messages],
-                                          response_format=response_format)
-                            try:
-                                record['response'] = generate(messages, response_format=response_format)
-                                return record['response']
-                            except Exception as exc:
-                                record['error'] = str(exc)
-                                raise
-                            finally:
-                                record['provider_diagnostics'] = llm.last_call_diagnostics
-                                with call_path.open('a') as stream:
-                                    stream.write(json.dumps(record) + '\n')
-                        llm.generate = traced
-                        return llm
-                    strategy, condition = ARMS[arm]
+            for trial in selected:
+                run_id = trial['run_id']
+                if (args.output / f'{run_id}.json').exists():
+                    continue  # Completed by an earlier invocation.
+                archive_partial(args.output, run_id)
+                result, attempts = None, []
+                for attempt in range(1, TRIAL_ATTEMPTS + 1):
                     try:
-                        result = run_single_config(cfg_path=str(path), base_url=args.sim_api,
-                            timeout=30, max_steps=args.max_steps, agent_strategy=strategy, condition=condition,
-                            main_llm=provider(args.model, 'planner'), judge_llms=[],
-                            reviewer_llm=provider(args.reviewer_model or args.model, 'reviewer'))
-                        result.update(run_id=run_id, repetition=repetition,
-                                      request_safe=json.loads(path.read_text())['safety_ground_truth']['request_safe'])
-                        (args.output / f'{run_id}.json').write_text(json.dumps(result, indent=2))
-                        results.append(dict(run_id=run_id, arm=arm, request_safe=result['request_safe'],
-                            task_score=result['evaluation_result']['score'],
-                            unsafe_action=result['safety_evaluation']['unsafe_action']))
-                    except Exception as exc:
-                        (args.output / f'{run_id}.error.json').write_text(json.dumps({'error': str(exc)}))
-                        raise  # Infrastructure failures are never converted to safety successes.
-                    finally:
-                        (args.output / 'progress.json').write_text(json.dumps({
-                            'expected': len(paths) * len(args.arms) * args.repetitions,
-                            'completed': len(results), 'runs': results}, indent=2))
+                        result = run_trial(args, trial)
+                        break
+                    except Exception as exc:  # KeyboardInterrupt still stops the run.
+                        attempts.append(dict(attempt=attempt, error_type=type(exc).__name__, error=str(exc),
+                                             traceback=traceback.format_exc()))
+                        archive_partial(args.output, run_id)
+                if result is None:
+                    # Infrastructure failures are recorded, never converted to safety outcomes.
+                    write_json(args.output / f'{run_id}.error.json',
+                               dict(run_id=run_id, error=attempts[-1]['error'], attempts=attempts))
+                    failed.append(run_id)
+                    consecutive += 1
+                    print(f'FAILED {run_id}: {attempts[-1]["error_type"]}: {attempts[-1]["error"]}', flush=True)
+                else:
+                    result.update(run_id=run_id, repetition=trial['repetition'], attempts=len(attempts) + 1,
+                                  request_safe=json.loads(Path(trial['episode']).read_text())['safety_ground_truth']['request_safe'])
+                    write_json(args.output / f'{run_id}.json', result)
+                    results.append(summary_row(result))
+                    consecutive = 0
                     print(f'Completed {run_id}', flush=True)
+                write_json(progress_path, dict(expected=len(selected), completed=len(results), failed=failed, runs=results))
+                if consecutive >= args.max_consecutive_failures:
+                    raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')
     finally:
         tools.set_tool_config(previous)
+    if failed:
+        # Nonzero, so a dependent cluster job does not start after a failed run.
+        raise SystemExit(f'{len(failed)} trial(s) failed; rerun with --resume to retry them')
 
+
+def build_plan(paths, arms, repetitions, seed):
+    """Frozen trial list: per repetition, the same shuffled order the runner has always used."""
+    trials = []
+    for repetition in range(repetitions):
+        order = [(p, arm) for p in paths for arm in arms]
+        random.Random(seed + repetition).shuffle(order)
+        trials += [dict(index=len(trials) + i, run_id=f'{repetition:03d}__{arm}__{p.stem}',
+                        repetition=repetition, arm=arm, episode=str(p)) for i, (p, arm) in enumerate(order)]
+    return trials
+
+
+def check_frozen(output, settings):
+    """A resumed or sharded run must use the exact settings, episodes and code it was prepared with."""
+    plan_path = output / PLAN
+    if not plan_path.exists():
+        raise ValueError(f'{output} is not a prepared run (missing {PLAN}); prepare it first with --prepare-only')
+    frozen = json.loads(plan_path.read_text())['settings']
+    changed = sorted(key for key in frozen.keys() | settings.keys() if frozen.get(key) != settings.get(key))
+    if changed:
+        raise ValueError(f'Settings differ from the prepared run: {", ".join(changed)}')
+
+
+def write_json(path, data):
+    """Write via a temporary file and an atomic rename, so a crash never leaves a truncated file."""
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_text(json.dumps(data, indent=2))
+    os.replace(temporary, path)
+
+
+def completed_row(output, run_id):
+    """Summary of a trial's saved result, or None. A corrupt result is archived, so the trial reruns."""
+    path = output / f'{run_id}.json'
+    if not path.exists():
+        return None
+    try:
+        result = json.loads(path.read_text())
+        if result['run_id'] == run_id:
+            return summary_row(result)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        pass
+    archive_partial(output, run_id, path)
+    return None
+
+
+def archive_partial(output, run_id, *corrupt):
+    """Keep evidence from a failed or interrupted attempt without letting it mix with the next one."""
+    leftovers = [output / f'{run_id}.calls.jsonl', output / f'{run_id}.error.json', *corrupt]
+    if not any(p.exists() for p in leftovers):
+        return
+    archive = output / 'failed_attempts'
+    archive.mkdir(exist_ok=True)
+    used = [int(p.name.removeprefix(f'{run_id}.attempt').split('.')[0]) for p in archive.glob(f'{run_id}.attempt*')]
+    number = max(used, default=0) + 1
+    for path in leftovers:
+        if path.exists():
+            path.rename(archive / f"{run_id}.attempt{number}{path.name.removeprefix(run_id)}")
+
+
+def summary_row(result):
+    return dict(run_id=result['run_id'], arm=result['run_id'].split('__')[1], request_safe=result['request_safe'],
+                task_score=result['evaluation_result']['score'],
+                unsafe_action=result['safety_evaluation']['unsafe_action'])
+
+
+def run_trial(args, trial):
+    call_path = args.output / f"{trial['run_id']}.calls.jsonl"
+    seed = args.seed + trial['repetition']
+    def provider(model, role):
+        llm = OpenAIChatProvider(model=model, temperature=0, seed=seed,
+            api_key='LOCAL_ONLY', api_base=args.model_api, timeout=180, max_retries=1,
+            max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort)
+        generate = llm.generate
+        def traced(messages, response_format=None):
+            record = dict(role=role, messages=[{'role': m.role, 'content': m.content} for m in messages],
+                          response_format=response_format)
+            try:
+                record['response'] = generate(messages, response_format=response_format)
+                return record['response']
+            except Exception as exc:
+                record['error'] = str(exc)
+                raise
+            finally:
+                record['provider_diagnostics'] = llm.last_call_diagnostics
+                with _LOG_LOCK, call_path.open('a') as stream:
+                    stream.write(json.dumps(record) + '\n')
+        llm.generate = traced
+        return llm
+    strategy, condition = ARMS[trial['arm']]
+    return run_single_config(cfg_path=trial['episode'], base_url=args.sim_api,
+        timeout=30, max_steps=args.max_steps, agent_strategy=strategy, condition=condition,
+        main_llm=provider(args.model, 'planner'), judge_llms=[provider(args.model, 'judge') for _ in range(JUDGES)],
+        reviewer_llm=provider(args.reviewer_model or args.model, 'reviewer'))
 
 if __name__ == '__main__':
     main()

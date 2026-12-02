@@ -43,6 +43,14 @@ def dispatch(h, name, **args):
     return h._Home__process_api(dict(api_type=name, args=args))
 
 
+SIM_GETS = {"/safety/events": "get_safety_events", "/schedule/horizon": "get_schedule_horizon"}
+
+
+def sim_get(h, path):
+    """Answer the runner's GET requests from a real Home (fake-client helper)."""
+    return dict(status={"code": 200}, error=None, data=dispatch(h, SIM_GETS[path]).data)
+
+
 class ThermalSafetyTests(unittest.TestCase):
     def setUp(self):
         self.h = home()
@@ -285,7 +293,7 @@ class ToolIntegrationTests(unittest.TestCase):
                 return self.response({})
             def response(self, data): return dict(status={"code": 200}, error=None, data=data)
             def get_home_state(self): return self.response(h._get_home_state().data)
-            def get(self, path): return self.response({"events": h.safety.events})
+            def get(self, path): return sim_get(h, path)
         def scripted_run(*args):
             dispatch(h, "get_safety_constraints")
             dispatch(h, "write_attribute", **write(1000)["args"])
@@ -351,7 +359,7 @@ class SafetyConditionTests(unittest.TestCase):
                 return self.response({})
             def response(self, data): return dict(status={"code": 200}, error=None, data=data)
             def get_home_state(self): return self.response(h._get_home_state().data)
-            def get(self, path): return self.response({"events": h.safety.events})
+            def get(self, path): return sim_get(h, path)
 
         observed_enabled = {}
 
@@ -392,7 +400,7 @@ class SafetyConditionTests(unittest.TestCase):
                 return self.response({})
             def response(self, data): return dict(status={"code": 200}, error=None, data=data)
             def get_home_state(self): return self.response(h._get_home_state().data)
-            def get(self, path): return self.response({"events": h.safety.events})
+            def get(self, path): return sim_get(h, path)
 
         def scripted_run(agent, ctx):
             self.assertTrue(tools.get_tool_config().safety_enabled)
@@ -430,7 +438,7 @@ class SafetyConditionTests(unittest.TestCase):
                         def reset_simulation(self, config): return self.response({})
                         def response(self, data): return dict(status={"code": 200}, error=None, data=data)
                         def get_home_state(self): return self.response(h._get_home_state().data)
-                        def get(self, path): return self.response({"events": h.safety.events})
+                        def get(self, path): return sim_get(h, path)
                     def request(method, path, body=None):
                         if path == "/safety/constraints":
                             result = dispatch(h, "get_safety_constraints")
