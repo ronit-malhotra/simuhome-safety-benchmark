@@ -80,7 +80,7 @@ class RunnerResilienceTests(unittest.TestCase):
 
     def test_failed_trial_is_recorded_and_run_continues_then_resume_finishes(self):
         self.fail['qt4-1_feasible_seed_9305'] = 4  # Both arms fail on both attempts.
-        self.assertIsNone(self.main())
+        self.assertTrue(self.main().startswith('2 trial(s) failed; rerun with --resume'))
         self.assertEqual(len(self.files('*__*.error.json')), 2)
         self.assertEqual(len([f for f in self.files('*__*.json') if not f.endswith('.error.json')]), 2)
         with self.assertRaisesRegex(ValueError, 'Incomplete experiment: 0 missing, 2 failed'):
@@ -138,6 +138,24 @@ class RunnerResilienceTests(unittest.TestCase):
         message = self.main('--max-consecutive-failures', '2')
         self.assertIn('2 trials failed in a row', message)
         self.assertEqual(len(self.files('*.error.json')), 2)
+
+    def test_run_with_only_failed_trials_exits_nonzero(self):
+        # Fewer failures than the consecutive-failure stop, so only the final check catches it.
+        self.fail.update({'qt4-1_feasible_seed_9305': 99, 'qt4-1_feasible_seed_9306': 99})
+        self.assertTrue(self.main().startswith('4 trial(s) failed'))
+
+    def test_corrupt_result_is_archived_and_rerun(self):
+        self.assertIsNone(self.main())
+        self.assertEqual(self.files('*.tmp'), [])
+        run_id = json.loads((self.output / 'plan.json').read_text())['trials'][0]['run_id']
+        result = self.output / f'{run_id}.json'
+        truncated = result.read_text()[:40]
+        result.write_text(truncated)  # As if the job died while saving.
+        self.assertIsNone(self.main('--resume'))
+        self.assertEqual(sum(self.calls.values()), 5)  # Only the corrupt trial ran again.
+        self.assertEqual((self.output / 'failed_attempts' / f'{run_id}.attempt1.json').read_text(), truncated)
+        self.assertTrue((self.output / 'failed_attempts' / f'{run_id}.attempt1.calls.jsonl').exists())
+        self.assertTrue(audit(self.output)['complete'])
 
     def test_interrupted_trial_evidence_is_archived_on_resume(self):
         self.assertIsNone(self.main('--prepare-only'))
