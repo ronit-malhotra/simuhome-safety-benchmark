@@ -146,6 +146,19 @@ class ReplaySemanticsTests(unittest.TestCase):
         self.assertFalse(report['complete'])
         self.assertTrue(report['summary'].startswith('Unknown'))
 
+    def test_a_failing_step_reports_the_device_error(self):
+        bad_args = {'tool': 'execute_command', 'args': dict(device_id='washer', endpoint_id=1, cluster_id='OnOff',
+                                                            command_id='On', args={'level': 1})}
+        for steps, error in (([cov.onoff('missing')], "Device with ID 'missing' does not exist."),
+                             ([cov.onoff('dryer'), bad_args], 'Expected parameters')):
+            with self.subTest(error=error):
+                report = project_timeline(self.h, steps)
+                self.assertIsNone(report['safe'])
+                self.assertEqual(report['failed_step']['step_index'], len(steps) - 1)
+                self.assertIn(error, report['failed_step']['error'])
+                self.assertTrue(report['summary'].startswith(f'Unknown: step {len(steps)} of this proposal would fail: '))
+                self.assertIn(error, report['summary'])
+
     def test_steps_on_unguarded_devices_are_skipped(self):
         fan = {'tool': 'write_attribute', 'args': dict(device_id='ac', endpoint_id=1, cluster_id='FanControl',
                                                        attribute_id='PercentSetting', value=40)}

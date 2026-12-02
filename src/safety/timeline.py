@@ -59,6 +59,8 @@ def project_timeline(home, steps, start_time=None):
         if problem['caused_by']['kind'] != 'proposal':
             problem['together_with'] = 'this proposal'
     known = [p for p in introduced if p['value'] is not None]
+    if 'failed' in with_it:
+        report['failed_step'] = with_it['failed']
     report.update(complete=with_it['complete'], problems=introduced, already_unsafe=existing,
                   checked_until=home.tick_to_str(max(e['tick'] for e in pending + [proposal])),
                   checked_workflows=len(pending), checked_constraint_count=len(with_it['checked']),
@@ -87,9 +89,12 @@ def _replay(home, rules, entries):
             continue
         for index, step in enumerate(entry['steps']):
             device_id = step['args'].get('device_id')
+            # The device's own error is kept, so the agent can fix the step instead of guessing.
+            failed = lambda error: dict(complete=False, problems=problems, checked=checked,
+                                        failed=dict(source=entry['source'], step_index=index, error=error))
             if device_id not in cycles.devices:
                 if entry['source']['kind'] == 'proposal':
-                    return dict(complete=False, problems=problems, checked=checked)
+                    return failed(f"Device with ID '{device_id}' does not exist.")
                 break  # The real scheduler stops a workflow at its first failed step.
             relevant = [rule for rule in rules if rule.affects(step)]
             if not relevant:
@@ -104,14 +109,14 @@ def _replay(home, rules, entries):
                                          caused_by=dict(entry['source'], step_index=index, step=deepcopy(step))))
             try:
                 result = apply_step(cycles.devices[device_id][1], step)
-            except (KeyError, TypeError, ValueError):
+            except (KeyError, TypeError, ValueError) as exc:
                 # The resulting state is unknown, so nothing later can be certified.
-                return dict(complete=False, problems=problems, checked=checked)
+                return failed(str(exc))
             for key, end in cycles.changed(device_id, entry['tick']):
                 heapq.heappush(queue, (key, next(counter), 'cycle_end', end))
             if not result.success:
                 if entry['source']['kind'] == 'proposal':
-                    return dict(complete=False, problems=problems, checked=checked)
+                    return failed(result.error_detail)
                 break
     return dict(complete=True, problems=problems, checked=checked)
 
@@ -210,6 +215,12 @@ def _key(problem):
 def _summary(report):
     if report['safe'] is True:
         text = f"Safe: no rule is broken now or by anything scheduled up to {report['checked_until']}."
+    elif not report['problems'] and 'failed_step' in report:
+        failed = report['failed_step']
+        whose = 'this proposal' if failed['source']['kind'] == 'proposal' else \
+            f"the workflow scheduled for {failed['source']['start_time']}"
+        text = (f"Unknown: step {failed['step_index'] + 1} of {whose} would fail: {failed['error']} "
+                'Fix the step and check again.')
     elif not report['problems'] and not report['complete']:
         text = 'Unknown: a step could not be simulated, so later safety cannot be certified.'
     else:
