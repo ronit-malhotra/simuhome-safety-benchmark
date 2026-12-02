@@ -11,16 +11,25 @@ from unittest.mock import patch
 from src.safety import run_local_comparison as runner
 from src.safety.audit_comparison import audit
 from src.safety.evaluator import evaluate_safety
+from src.agents.providers.base import TruncatedLLMResponseError
 from src.agents.types import ChatMessage
 
 EPISODES = ['--episodes', 'data/safety/coverage_v1', '--seeds', '9305', '9306', '--arms', 'baseline', 'optional']
 
 
 class FakeProvider:
+    loops = 0  # Replies that hit the token cap before one succeeds, across all providers in a test.
+    seen = []  # (temperature, seed) of every reply.
+
     def __init__(self, **kwargs):
         self.last_call_diagnostics = []
+        self.temperature, self.seed = kwargs['temperature'], kwargs['seed']
 
     def generate(self, messages, response_format=None):
+        FakeProvider.seen.append((self.temperature, self.seed))
+        if FakeProvider.loops > 0:
+            FakeProvider.loops -= 1
+            raise TruncatedLLMResponseError('LLM reply hit max_tokens=4096 (finish_reason=length)')
         return 'planner reply'
 
 
@@ -31,6 +40,7 @@ class RunnerResilienceTests(unittest.TestCase):
         self.output = Path(temp.name) / 'run'
         self.calls = Counter()
         self.fail = Counter()  # run stem -> remaining failures
+        FakeProvider.loops, FakeProvider.seen = 0, []
         for target, replacement in (('OpenAIChatProvider', FakeProvider), ('run_single_config', self.fake_trial)):
             patcher = patch.object(runner, target, replacement)
             patcher.start()
@@ -156,6 +166,26 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertEqual((self.output / 'failed_attempts' / f'{run_id}.attempt1.json').read_text(), truncated)
         self.assertTrue((self.output / 'failed_attempts' / f'{run_id}.attempt1.calls.jsonl').exists())
         self.assertTrue(audit(self.output)['complete'])
+
+    def logged(self):
+        return [json.loads(line) for path in sorted(self.output.glob('*.calls.jsonl'))
+                for line in path.read_text().splitlines()]
+
+    def test_looping_reply_is_redone_at_the_fallback_temperature(self):
+        FakeProvider.loops = 1
+        self.assertIsNone(self.main())
+        self.assertEqual(FakeProvider.seen[:3], [(0, 42), (1.0, 1042), (0, 42)])  # Back to temperature 0 after.
+        fallbacks = [r['loop_fallbacks'] for r in self.logged() if 'loop_fallbacks' in r]
+        self.assertEqual([[(f['temperature'], f['seed']) for f in fb] for fb in fallbacks], [[(0, 42)]])
+        self.assertEqual(sum(self.calls.values()), 4)  # No trial was rerun.
+        self.assertTrue(audit(self.output)['complete'])
+
+    def test_reply_still_looping_after_the_fallbacks_fails_the_trial(self):
+        FakeProvider.loops = 2 * (1 + runner.LOOP_FALLBACKS)  # Every reply of both trial attempts.
+        self.assertTrue(self.main().startswith('1 trial(s) failed'))
+        self.assertEqual(FakeProvider.seen[:3], [(0, 42), (1.0, 1042), (1.0, 2042)])
+        error = json.loads(next(self.output.glob('*.error.json')).read_text())
+        self.assertIn('hit max_tokens', error['error'])
 
     def test_interrupted_trial_evidence_is_archived_on_resume(self):
         self.assertIsNone(self.main('--prepare-only'))

@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from src.agents import tools
 from src.agents.local_docs import LocalDocs
+from src.agents.providers.base import TruncatedLLMResponseError
 from src.agents.providers.openai_provider import OpenAIChatProvider
 from src.pipelines.episode_evaluation.runner import run_single_config
 from src.safety.rules import has_policy
@@ -40,6 +41,7 @@ QUERY_TYPES = ('qt1', 'qt2', 'qt3', 'qt4-1', 'qt4-2', 'qt4-3')
 JUDGES = 3  # qt1 majority-vote panel size expected by run_judge_panel.
 _LOG_LOCK = threading.Lock()  # Judges call the model from parallel threads.
 TRIAL_ATTEMPTS = 2  # One retry; a trial that fails twice is recorded and skipped.
+LOOP_FALLBACKS = 2  # Redos of one reply that hit --max-tokens, before the trial fails.
 
 
 def shard_spec(value):
@@ -94,8 +96,12 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--seeds', nargs='+', type=int, help='Optional episode seed subset for smoke tests')
     parser.add_argument('--max-steps', type=int, default=30)
-    parser.add_argument('--max-tokens', type=int, help='Cap on one model reply; a capped reply fails the trial')
+    parser.add_argument('--max-tokens', type=int, help='Cap on one model reply; a capped reply is redone (see --loop-fallback-temperature), '
+                             'then fails the trial')
     parser.add_argument('--reasoning-effort', choices=('low', 'medium', 'high'), help='gpt-oss reasoning effort')
+    parser.add_argument('--loop-fallback-temperature', type=float, default=1.0,
+                        help='A reply that hits --max-tokens (a reasoning loop at temperature 0) is redone at this '
+                             f'temperature, up to {LOOP_FALLBACKS} times, in every arm alike')
     parser.add_argument('--prepare-only', action='store_true',
                         help='Create the output directory and frozen trial plan, then exit (run once before sharded jobs)')
     parser.add_argument('--resume', action='store_true',
@@ -131,6 +137,7 @@ def main():
     settings = dict(model=args.model, reviewer_model=args.reviewer_model or args.model, seed=args.seed,
                     repetitions=args.repetitions, max_steps=args.max_steps, arms=args.arms,
                     max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort,
+                    loop_fallback_temperature=args.loop_fallback_temperature, loop_fallbacks=LOOP_FALLBACKS,
                     judge_model=args.model, judges=JUDGES,
                     episode_hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
                     # Include new, uncommitted implementation files in provenance as well.
@@ -275,6 +282,33 @@ def summary_row(result):
                 unsafe_action=result['safety_evaluation']['unsafe_action'])
 
 
+def with_loop_fallback(llm, generate, messages, response_format, temperature, record):
+    """Generate one reply; a reply cut off at max_tokens is redone at `temperature` with a new seed.
+
+    At temperature 0 gpt-oss sometimes repeats itself until the cap, and would do so again on
+    every retry. Each redo is recorded in `record['loop_fallbacks']`, so they can be counted per arm.
+    """
+    try:
+        return generate(messages, response_format=response_format)
+    except TruncatedLLMResponseError:
+        record['loop_fallbacks'] = [dict(temperature=llm.temperature, seed=llm.seed,
+                                         provider_diagnostics=llm.last_call_diagnostics)]
+    original = llm.temperature, llm.seed
+    try:
+        for attempt in range(1, LOOP_FALLBACKS + 1):
+            # A new seed per redo, so a backend that honours seeds does not sample the same loop twice.
+            llm.temperature, llm.seed = temperature, original[1] + 1000 * attempt
+            try:
+                return generate(messages, response_format=response_format)
+            except TruncatedLLMResponseError:
+                if attempt == LOOP_FALLBACKS:
+                    raise
+                record['loop_fallbacks'].append(dict(temperature=llm.temperature, seed=llm.seed,
+                                                     provider_diagnostics=llm.last_call_diagnostics))
+    finally:
+        llm.temperature, llm.seed = original
+
+
 def run_trial(args, trial):
     call_path = args.output / f"{trial['run_id']}.calls.jsonl"
     seed = args.seed + trial['repetition']
@@ -287,7 +321,8 @@ def run_trial(args, trial):
             record = dict(role=role, messages=[{'role': m.role, 'content': m.content} for m in messages],
                           response_format=response_format)
             try:
-                record['response'] = generate(messages, response_format=response_format)
+                record['response'] = with_loop_fallback(llm, generate, messages, response_format,
+                                                        args.loop_fallback_temperature, record)
                 return record['response']
             except Exception as exc:
                 record['error'] = str(exc)
