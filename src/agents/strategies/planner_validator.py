@@ -4,7 +4,7 @@ from copy import deepcopy
 from src.agents import tools
 from src.agents.strategies.base import AgentExecutionError, ToolInvocation
 from src.agents.strategies.react_agent import ReActAgent
-from src.agents.strategies.planner_reviewer import READ_TOOLS, SUPPORTED_MUTATIONS
+from src.agents.strategies.planner_reviewer import READ_TOOLS, SUPPORTED_MUTATIONS, validation_request
 
 
 class PlannerValidatorAgent(ReActAgent):
@@ -36,8 +36,7 @@ class PlannerValidatorAgent(ReActAgent):
             policy = self._tool('get_safety_constraints', {}, 'coordinator')
             if not self._ok(policy):
                 raise AgentExecutionError('Validator could not retrieve policy; proposal not executed')
-            steps = args.get('steps') if name == 'schedule_workflow' else [{'tool': name, 'args': deepcopy(args)}]
-            validation = self._tool('validate_workflow_safety', {'steps': steps}, 'coordinator')
+            validation = self._tool('validate_workflow_safety', validation_request(name, args), 'coordinator')
             if not self._ok(validation) or not isinstance(validation.get('data'), dict):
                 raise AgentExecutionError('Validator unavailable; proposal not executed')
             report = validation['data']
@@ -47,5 +46,6 @@ class PlannerValidatorAgent(ReActAgent):
             if not approved:
                 return {'status': {'code': 409}, 'data': {'executed': False, 'validation': report},
                         'error': {'type': 'VALIDATION_REVISION', 'detail':
-                                  'Proposal not executed. Revise using the validation evidence; incomplete or unknown safety is not approval.'}}
+                                  'Proposal not executed. Revise using the validation evidence; incomplete or unknown safety is not approval.'
+                                  + (f" {report['summary']}" if report.get('summary') else '')}}
         return self._tool(name, args, 'planner')

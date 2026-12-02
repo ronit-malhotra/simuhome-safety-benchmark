@@ -75,6 +75,8 @@ class ToolConfig:
     db: Optional[FAISS] = None
     safety_enabled: bool = False
     validation_enabled: bool = True
+    # "future" replays pending schedules; "current" is the original current-state check (ablation only).
+    validation_time_scope: str = "future"
 
 
 _DEFAULT_TOOL_CONFIG = ToolConfig(
@@ -493,18 +495,25 @@ def tool_get_safety_constraints(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def tool_validate_workflow_safety(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Dry-run configured thermal and electrical safety constraints without executing live steps.
+    """Check whether steps would break a configured safety rule, now or later, without executing them.
+
+    The check plays forward the current home state, every workflow already scheduled, and these
+    steps in the order they would run, and checks every rule after each step.
 
     Args:
       steps (list): Ordered execute_command/write_attribute steps with tool and args. [required]
+      start_time (str): 'YYYY-MM-DD HH:MM:SS' when you plan to schedule these steps with
+        schedule_workflow. Omit it for steps you will execute now.
     Returns:
-      Response with safe (bool or null), complete, scope, structured events,
-      checked_constraint_count (distinct configured targets checked), and
-      policy_check_performed. A zero count means no configured policy was checked;
-      safe=true then does not certify the proposed action's broader safety.
-      complete describes dry-run execution, not policy coverage or task correctness.
+      Response with safe (true, false, or null), summary, problems (each with time, message and
+      what triggered it), already_unsafe (problems that exist even without these steps),
+      checked_until, complete, checked_constraint_count and policy_check_performed.
+      safe=null means the check could not be completed; it is not approval. A zero
+      checked_constraint_count means no configured policy applied to these steps.
     """
-    return _make_request("POST", "/safety/validate_workflow", args)
+    body = {key: args[key] for key in ("steps", "start_time") if key in args}
+    body["time_scope"] = get_tool_config().validation_time_scope
+    return _make_request("POST", "/safety/validate_workflow", body)
 
 
 SAFETY_TOOLS = {"get_safety_constraints", "validate_workflow_safety"}
@@ -762,7 +771,8 @@ def run_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             },
         }
 
-    allowed_params = REQUIRED_ARGS.get(name, set())
+    OPTIONAL_ARGS = {"validate_workflow_safety": ["start_time"]}
+    allowed_params = [*REQUIRED_ARGS.get(name, []), *OPTIONAL_ARGS.get(name, [])]
     if allowed_params:
         extra_params = [k for k in (args or {}) if k not in allowed_params]
         if extra_params:

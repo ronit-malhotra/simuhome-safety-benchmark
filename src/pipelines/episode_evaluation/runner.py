@@ -187,6 +187,7 @@ def _merge_evaluation_payload(
 
 
 SAFETY_CONDITIONS = ("baseline", "optional", "prompted")
+VALIDATION_TIME_SCOPES = ("future", "current")  # "current" is the pre-replay checker, for the ablation.
 # Post-run fast-forward limits: a full house simulates about one virtual day in 15-20 s.
 POST_RUN_MAX_TICKS = 864_000  # 24 h at the default 0.1 s tick.
 POST_RUN_CHUNK_TICKS = 216_000  # 6 h per request, well inside the client timeout.
@@ -219,9 +220,12 @@ def run_single_config(
     judge_llms: List[LLMProvider],
     condition: str = "optional",
     reviewer_llm=None,
+    validation_time_scope: str = "future",
 ) -> Dict[str, Any]:
     if condition not in SAFETY_CONDITIONS:
         raise ValueError(f"condition must be one of {SAFETY_CONDITIONS}, got {condition!r}")
+    if validation_time_scope not in VALIDATION_TIME_SCOPES:
+        raise ValueError(f"validation_time_scope must be one of {VALIDATION_TIME_SCOPES}, got {validation_time_scope!r}")
 
     with open(cfg_path, "r", encoding="utf-8") as f:
         episode = json.load(f)
@@ -257,6 +261,7 @@ def run_single_config(
             db=current_tool_config.db,
             safety_enabled=True,
             validation_enabled=condition != "baseline",
+            validation_time_scope=validation_time_scope,
         )
     )
 
@@ -328,6 +333,7 @@ def run_single_config(
     out["model"] = str(getattr(main_llm, "model", ""))
     out["strategy"] = canonical_strategy
     out["condition"] = condition
+    out["validation_time_scope"] = validation_time_scope
     out["thermal_gate_enabled"] = bool(reset_config.get("thermal_gate_enabled", False))
     out["electrical_gate_enabled"] = bool(reset_config.get("electrical_gate_enabled", False))
     out["config_path"] = cfg_path

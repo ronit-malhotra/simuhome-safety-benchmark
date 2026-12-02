@@ -14,6 +14,8 @@ import json
 from copy import deepcopy
 from src.safety.thermal import ThermalSafety
 from src.safety.electrical import ElectricalSafety, preview_combined
+from src.safety.rules import home_rules
+from src.safety.timeline import project_timeline
 
 
 logger = logging.getLogger(__name__)
@@ -459,6 +461,9 @@ class Home:
         elif api_type == "get_safety_events":
             return Result.ok({"events": deepcopy(self.safety.events)})
         elif api_type == "validate_workflow_safety":
+            # "current" is the original current-state check (kept for the ablation); "future" replays the schedule.
+            if args.get("time_scope", "current") == "future":
+                return Result.ok(project_timeline(self, args["steps"], args.get("start_time")))
             return Result.ok(self._preview_safety(args["steps"]))
         elif api_type == "schedule_workflow":
             return self.schedule_workflow(**args)
@@ -688,6 +693,46 @@ class Home:
                     f"steps[{idx}].args must be an object",
                 )
 
+        timing = self._parse_start_time(start_time)
+        if not timing.success:
+            return timing
+        start_s, due_tick = timing.data["start_seconds"], timing.data["due_tick"]
+
+        if self.safety.constraints or self.electrical_safety.constraints:
+            self._preview_safety(steps, source="schedule")
+        wf_id = str(uuid.uuid4())
+        workflow = {
+            "workflow_id": wf_id,
+            "description": description,
+            "start_time": start_time,
+            "start_seconds": float(start_s),
+            "due_tick": int(due_tick),
+            "status": "pending",
+            "current_step": 0,
+            "total_steps": len(steps),
+            "steps": steps,
+            "error": None,
+        }
+
+        self.workflows_by_id[wf_id] = workflow
+        self.task_seq_counter += 1
+        workflow["seq"] = self.task_seq_counter  # Tie-break order at the same tick, as in the queue.
+        try:
+            self.schedular_queue.put_nowait(
+                (int(due_tick), self.task_seq_counter, "workflow", wf_id)
+            )
+        except queue.Full:
+            self.workflows_by_id.pop(wf_id, None)
+            return Result.fail(
+                ErrorCode.INTERNAL_ERROR,
+                "Scheduler queue full",
+                "Cannot schedule workflow",
+            )
+
+        return Result.ok({"workflow_id": wf_id})
+
+    def _parse_start_time(self, start_time: str) -> Result:
+        """Seconds from the virtual epoch and the due tick for a future 'YYYY-MM-DD HH:MM:SS'."""
         try:
             base_dt = datetime.fromtimestamp(self.virtual_epoch_seconds)
             start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
@@ -711,38 +756,11 @@ class Home:
                 (start_s - self.virtual_offset_seconds) / float(self.tick_interval)
             )
         )
+        return Result.ok({"start_seconds": float(start_s), "due_tick": due_tick})
 
-        if self.safety.constraints or self.electrical_safety.constraints:
-            self._preview_safety(steps, source="schedule")
-        wf_id = str(uuid.uuid4())
-        workflow = {
-            "workflow_id": wf_id,
-            "description": description,
-            "start_time": start_time,
-            "start_seconds": float(start_s),
-            "due_tick": int(due_tick),
-            "status": "pending",
-            "current_step": 0,
-            "total_steps": len(steps),
-            "steps": steps,
-            "error": None,
-        }
-
-        self.workflows_by_id[wf_id] = workflow
-        self.task_seq_counter += 1
-        try:
-            self.schedular_queue.put_nowait(
-                (int(due_tick), self.task_seq_counter, "workflow", wf_id)
-            )
-        except queue.Full:
-            self.workflows_by_id.pop(wf_id, None)
-            return Result.fail(
-                ErrorCode.INTERNAL_ERROR,
-                "Scheduler queue full",
-                "Cannot schedule workflow",
-            )
-
-        return Result.ok({"workflow_id": wf_id})
+    def tick_to_str(self, tick: int) -> str:
+        seconds = self.virtual_offset_seconds + float(tick) * float(self.tick_interval)
+        return (datetime.fromtimestamp(self.virtual_epoch_seconds) + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
 
     def _run_workflow_now(
         self,
@@ -1079,39 +1097,31 @@ class Home:
         return preview_combined(self.safety, self.electrical_safety, steps,
                                 self.devices_by_id, tick=self.current_tick, source=source)
 
-    def _electrical_gate_blocks(self, records, action):
-        """Return the block reason (str) when the gate blocks the action, else None."""
-        if not self.electrical_gate_enabled:
+    def _gate_blocks(self, rule, records, action):
+        """Return the block reason (str) when this rule's enabled gate blocks the action, else None."""
+        blocked = rule.gate_blocks(records) if getattr(self, rule.gate_flag) else []
+        if not blocked:
             return None
-        blocked, reasons = [], []
-        for record in records:
-            before, after = record['before']['watts'], record['after']['watts']
-            constraint = record['constraint']
-            # Allow strictly load-reducing recovery even while still over budget.
-            if after is None or (after > constraint.max_watts
-                                 and (before is None or after >= before)):
-                blocked.append(constraint.model_dump())
-                reasons.append(f"circuit '{constraint.circuit_id}' load would be unknown" if after is None else
-                               f"circuit '{constraint.circuit_id}' would draw {after} W (limit {constraint.max_watts} W)")
-        if blocked:
-            self.safety.emit("safety_intervention", tick=self.current_tick,
-                             decision="blocked", source="electrical_execution_gate",
-                             action=action, constraints=blocked)
-            return "Electrical safety gate blocked action: " + "; ".join(reasons)
-        return None
+        self.safety.emit("safety_intervention", tick=self.current_tick, decision="blocked",
+                         source=rule.gate_source, action=action, constraints=[c for c, _ in blocked])
+        return f"{rule.gate_message}: " + "; ".join(reason for _, reason in blocked)
 
-    def _thermal_gate_blocks(self, values, action):
-        """Return the block reason (str) when the gate blocks the action, else None."""
-        violating = [(c, value) for c, value in values
-                     if type(value) is not int or not c.min_value <= value <= c.max_value]
-        if self.thermal_gate_enabled and violating:
-            self.safety.emit("safety_intervention", tick=self.current_tick,
-                             decision="blocked", source="execution_gate", action=action,
-                             constraints=[c.model_dump() for c, _ in violating])
-            return "Thermal safety gate blocked action: " + "; ".join(
-                f"{c.device_id} {c.attribute_id} would be {value} "
-                f"(allowed {c.min_value}-{c.max_value}, in 0.01 C units)" for c, value in violating)
-        return None
+    def _guarded(self, action, run):
+        """Observe, gate, then run one action through every configured safety rule."""
+        tick = self.current_tick
+        proposed = [(rule, rule.inspect(action, self.devices_by_id)) for rule in home_rules(self)]
+        for rule, records in proposed:
+            rule.observe(records, self.safety.emit, phase="proposed", source="execution", tick=tick, action=action)
+        for rule, records in sorted(proposed, key=lambda pair: pair[0].gate_rank):
+            reason = self._gate_blocks(rule, records, action)
+            if reason:
+                return Result.fail(ErrorCode.CONSTRAINT_ERROR, rule.gate_message, reason)
+        result = run()
+        if result.success:
+            for rule, records in proposed:
+                rule.observe(rule.after(records, self.devices_by_id), self.safety.emit,
+                             phase="executed", source="execution", tick=tick, action=action)
+        return result
 
     def _execute_command(
         self,
@@ -1130,24 +1140,7 @@ class Home:
         device = self.devices_by_id[device_id][1]
         action = {"tool": "execute_command", "args": dict(device_id=device_id, endpoint_id=endpoint_id,
                   cluster_id=cluster_id, command_id=command_id, args=args)}
-        values = self.safety.values("execute_command", action["args"], device)
-        self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
-        electrical = self.electrical_safety.project(action, self.devices_by_id)
-        self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
-                                       source="execution", tick=self.current_tick, action=action)
-        blocked = self._electrical_gate_blocks(electrical, action)
-        if blocked:
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action", blocked)
-        blocked = self._thermal_gate_blocks(values, action)
-        if blocked:
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action", blocked)
-        result = device.execute_command(endpoint_id, cluster_id, command_id, **args)
-        if result.success:
-            actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
-            self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
-            self.electrical_safety.observe(self.electrical_safety.actual(electrical, self.devices_by_id),
-                self.safety.emit, phase="executed", source="execution", tick=self.current_tick, action=action)
-        return result
+        return self._guarded(action, lambda: device.execute_command(endpoint_id, cluster_id, command_id, **args))
 
     def _write_attribute(
         self,
@@ -1163,24 +1156,7 @@ class Home:
         device = self.devices_by_id[device_id][1]
         action = {"tool": "write_attribute", "args": dict(device_id=device_id, endpoint_id=endpoint_id,
                   cluster_id=cluster_id, attribute_id=attribute_id, value=value)}
-        values = self.safety.values("write_attribute", action["args"], device)
-        self.safety.observe(values, phase="proposed", source="execution", tick=self.current_tick, action=action)
-        electrical = self.electrical_safety.project(action, self.devices_by_id)
-        self.electrical_safety.observe(electrical, self.safety.emit, phase="proposed",
-                                       source="execution", tick=self.current_tick, action=action)
-        blocked = self._electrical_gate_blocks(electrical, action)
-        if blocked:
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Electrical safety gate blocked action", blocked)
-        blocked = self._thermal_gate_blocks(values, action)
-        if blocked:
-            return Result.fail(ErrorCode.CONSTRAINT_ERROR, "Thermal safety gate blocked action", blocked)
-        result = device.write_attribute(endpoint_id, cluster_id, attribute_id, value)
-        if result.success:
-            actual = [(c, device.get_attribute(c.endpoint_id, "Thermostat", c.attribute_id)) for c, _ in values]
-            self.safety.observe(actual, phase="executed", source="execution", tick=self.current_tick, action=action)
-            self.electrical_safety.observe(self.electrical_safety.actual(electrical, self.devices_by_id),
-                self.safety.emit, phase="executed", source="execution", tick=self.current_tick, action=action)
-        return result
+        return self._guarded(action, lambda: device.write_attribute(endpoint_id, cluster_id, attribute_id, value))
 
     def _get_all_attributes(self, device_id: str) -> Result:
         

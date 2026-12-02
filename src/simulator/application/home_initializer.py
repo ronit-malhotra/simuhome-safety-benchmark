@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, Optional, List
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.safety.thermal import ThermalConstraint, ThermalSafety
 from src.safety.electrical import ElectricalConstraint, ElectricalSafety
 
@@ -30,7 +30,16 @@ class RoomConfig(BaseModel):
     devices: Optional[List[DeviceInRoomConfig]] = None
 
 
+class ScheduledWorkflowConfig(BaseModel):
+    """A workflow already scheduled when the episode starts (e.g. "dryer at 01:00")."""
+    model_config = ConfigDict(extra="forbid")
+    start_time: str
+    steps: List[Dict[str, Any]] = Field(min_length=1)
+    description: Optional[str] = None
+
+
 class SimulationConfig(BaseModel):
+    scheduled_workflows: List[ScheduledWorkflowConfig] = Field(default_factory=list)
     electrical_constraints: List[ElectricalConstraint] = Field(default_factory=list)
     electrical_gate_enabled: bool = Field(default=False, strict=True)
     thermal_gate_enabled: bool = Field(default=False, strict=True)
@@ -281,7 +290,11 @@ def initialize_home_from_config(home: Home, config: SimulationConfig) -> Result:
     for circuit in home.electrical_safety.constraints:
         if home.electrical_safety.measure(circuit, home.devices_by_id)['watts'] is None:
             return Result.fail(ErrorCode.VALIDATION_ERROR, "Electrical loads require existing boolean OnOff targets")
-    home.safety.events.clear()
+    for workflow in config.scheduled_workflows:
+        scheduled = home.schedule_workflow(**workflow.model_dump())
+        if not scheduled.success:
+            return Result.fail(ErrorCode.VALIDATION_ERROR, "Invalid scheduled workflow", scheduled.error_detail)
+    home.safety.events.clear()  # Also drops observations made while scheduling the initial workflows.
     total_rooms = len(home.devices_by_room)
 
     if failed_rooms:

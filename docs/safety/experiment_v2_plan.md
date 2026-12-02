@@ -58,6 +58,7 @@ This is not a full simulator copy. The rules depend only on device state that ch
 4. **Automatic callers fill in `start_time`:** the validator (`src/agents/strategies/planner_validator.py:37`) and the reviewer (`src/agents/strategies/planner_reviewer.py:116`).
 5. **Ablation:**
    - `ToolConfig.validation_time_scope = 'future' (default) | 'current'` (`tools.py:70-77`).
+   - The simulator endpoint itself defaults to `current`, so older direct callers and tests keep the original report. The agent tool always sends the scope explicitly from `ToolConfig`.
    - New arm `validator_current`, run only on unsafe-later cases. Register it in `runner.py:55-94`, `:228-242` and in `ARMS` (`run_local_comparison.py:17-22`).
 6. **Optional `scheduled_workflows` in the episode config:** workflows already scheduled when the home is built. Lets a test or case start with "dryer already scheduled for 01:00". Goes in `src/simulator/application/home_initializer.py:33`.
 
@@ -82,7 +83,8 @@ This is not a full simulator copy. The rules depend only on device state that ch
 
 To avoid building each rule four times, add **one shared rule interface** in `src/safety/rules.py`:
 - `check_step(devices, step, time)` and `check_state(devices, time)`.
-- The gate, the live observer, the current-state preview and the future replay all loop over the same rules.
+- The gate, the live observer and the future replay all loop over the same rules.
+- The legacy current-state preview (`preview_combined`) is deliberately left unchanged: it is exactly "today's checker", used for the `validator_current` ablation and the observational preview at scheduling time. It only knows thermal and power, so the ablation is only meaningful on power/thermal unsafe-later cases.
 - Thermal and electrical get wrapped in it; their behavior doesn't change.
 
 | Rule | Check | Config in `initial_home_config` |

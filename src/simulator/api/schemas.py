@@ -1,6 +1,6 @@
 """Pydantic request/response schemas for the simulator API."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,13 @@ class ScheduleWorkflowRequest(BaseModel):
 class RunWorkflowNowStep(BaseModel):
     tool: str = Field(..., description="execute_command | write_attribute")
     args: Dict[str, Any] = Field(..., description="Tool arguments")
+
+
+class ValidateWorkflowRequest(BaseModel):
+    steps: List[RunWorkflowNowStep] = Field(..., min_length=1, description="Steps to check, in order")
+    start_time: Optional[str] = Field(None, description="Planned schedule time; omit for immediate steps")
+    time_scope: Literal["current", "future"] = Field(
+        "current", description="'future' replays pending workflows; 'current' checks the current state only")
 
 
 class RunWorkflowNowRequest(BaseModel):
