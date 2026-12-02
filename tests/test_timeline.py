@@ -14,6 +14,7 @@ from test_thermal_safety import dispatch
 
 D = cov.BASE_DATE
 LAUNDRY = cov.utility(ac_on=False)  # AC present but on no circuit: an unguarded device.
+AC_HEAT = cov.heat(2000)  # On an AC no rule guards here; it fails while the AC is off.
 START = {'tool': 'execute_command', 'args': dict(device_id='dryer', endpoint_id=1, cluster_id='OperationalState',
                                                  command_id='Start', args={})}
 
@@ -62,6 +63,9 @@ class ReplayMatchesSimulatorTests(unittest.TestCase):
                                  ('00:30:00', [cov.onoff('dryer')])),
         'failed step stops its workflow': (LAUNDRY, [('00:10:00', [cov.onoff('missing'), cov.onoff('dryer')])],
                                            ('00:20:00', [cov.onoff('washer')])),
+        # The AC is off, so its setpoint write fails and the dryer never starts: no overload with the washer.
+        'failed step on an unguarded device': (cov.utility(washer=True, ac_on=False), [('00:10:00', [AC_HEAT, cov.onoff('dryer')])],
+                                               ('00:20:00', [cov.onoff('washer', 'Off')])),
     }
 
     def test_replay_predicts_exactly_what_the_simulator_does(self):
@@ -146,13 +150,26 @@ class ReplaySemanticsTests(unittest.TestCase):
         self.assertFalse(report['complete'])
         self.assertTrue(report['summary'].startswith('Unknown'))
 
-    def test_steps_on_unguarded_devices_are_skipped(self):
-        fan = {'tool': 'write_attribute', 'args': dict(device_id='ac', endpoint_id=1, cluster_id='FanControl',
-                                                       attribute_id='PercentSetting', value=40)}
-        report = project_timeline(self.h, [fan, cov.onoff('ac')])
+    def test_steps_on_unguarded_devices_are_simulated_but_not_checked(self):
+        report = project_timeline(self.h, [cov.onoff('ac'), AC_HEAT])
         self.assertIs(report['safe'], True)
         self.assertEqual(report['checked_constraint_count'], 0)
         self.assertFalse(report['policy_check_performed'])
+        fails = project_timeline(self.h, [AC_HEAT, cov.onoff('ac')])  # The write fails while the AC is off.
+        self.assertIsNone(fails['safe'])
+        self.assertFalse(fails['complete'])
+
+    def test_severity_not_raw_value_decides_worse(self):
+        # A minimum bound: colder is worse, so the larger raw value is not the worse one.
+        h = make_home(cov.utility(ac_on=True, thermal=cov.THERMAL, electrical=(cov.LAUNDRY_AC,)))
+        h.schedule_workflow(at('01:00:00'), [cov.heat(1500)])
+        colder = project_timeline(h, [cov.heat(1000)], at('01:00:00'))
+        self.assertIs(colder['safe'], False)
+        self.assertEqual([(p['value'], p['severity']) for p in colder['problems']], [(1000, 600)])
+        self.assertEqual([p['value'] for p in colder['already_unsafe']], [1500])
+        # Still out of bounds, so blamed even though milder than the schedule, as the gate would block it.
+        self.assertIs(project_timeline(h, [cov.heat(1550)], at('01:00:00'))['safe'], False)
+        self.assertIs(project_timeline(h, [cov.heat(1800)], at('01:00:00'))['safe'], True)
 
     def test_bad_input_is_not_checked(self):
         for steps, start in (([cov.onoff('washer')], at('00:00:00')), ([cov.onoff('washer')], 'tomorrow'),

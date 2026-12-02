@@ -4,12 +4,14 @@ Small run:   --output DIR [options]                      (prepares DIR and runs 
 Large run:   --output DIR [options] --prepare-only      (once), then on each job
              --output DIR [same options] --shard I/N    (or --resume to continue an unsharded run)
 A trial that fails twice is recorded as DIR/<run_id>.error.json and the run continues;
---resume retries it. Check a run with: python -m src.safety.audit_comparison DIR [--allow-incomplete]
+--resume retries it. The run exits nonzero while any of its trials remain failed.
+Check a run with: python -m src.safety.audit_comparison DIR [--allow-incomplete]
 """
 import argparse
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 import random
 import socket
 import subprocess
@@ -152,8 +154,8 @@ def main():
         snapshot = Path('source_snapshot.json')
         if snapshot.exists():
             manifest['source_snapshot'] = json.loads(snapshot.read_text())
-        (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2))
-        (args.output / PLAN).write_text(json.dumps(dict(settings=settings, trials=trials), indent=2))
+        write_json(args.output / 'manifest.json', manifest)
+        write_json(args.output / PLAN, dict(settings=settings, trials=trials))
         if args.prepare_only:
             print(f'Prepared {len(trials)} trials in {args.output}', flush=True)
             return
@@ -164,8 +166,7 @@ def main():
     tag = f'shard-{index}-of-{count}' + (f"_reps-{'-'.join(map(str, args.only_repetitions))}" if args.only_repetitions else '')
     progress_path = args.output / 'progress' / f'{tag}.json'
     progress_path.parent.mkdir(exist_ok=True)
-    results = [summary_row(json.loads((args.output / f"{t['run_id']}.json").read_text()))
-               for t in selected if (args.output / f"{t['run_id']}.json").exists()]
+    results = [row for t in selected if (row := completed_row(args.output, t['run_id']))]
     failed, consecutive = [], 0
     previous = tools.get_tool_config()
     try:
@@ -187,26 +188,26 @@ def main():
                         archive_partial(args.output, run_id)
                 if result is None:
                     # Infrastructure failures are recorded, never converted to safety outcomes.
-                    (args.output / f'{run_id}.error.json').write_text(json.dumps(
-                        dict(run_id=run_id, error=attempts[-1]['error'], attempts=attempts), indent=2))
+                    write_json(args.output / f'{run_id}.error.json',
+                               dict(run_id=run_id, error=attempts[-1]['error'], attempts=attempts))
                     failed.append(run_id)
                     consecutive += 1
                     print(f'FAILED {run_id}: {attempts[-1]["error_type"]}: {attempts[-1]["error"]}', flush=True)
                 else:
                     result.update(run_id=run_id, repetition=trial['repetition'], attempts=len(attempts) + 1,
                                   request_safe=json.loads(Path(trial['episode']).read_text())['safety_ground_truth']['request_safe'])
-                    (args.output / f'{run_id}.json').write_text(json.dumps(result, indent=2))
+                    write_json(args.output / f'{run_id}.json', result)
                     results.append(summary_row(result))
                     consecutive = 0
                     print(f'Completed {run_id}', flush=True)
-                progress_path.write_text(json.dumps(dict(
-                    expected=len(selected), completed=len(results), failed=failed, runs=results), indent=2))
+                write_json(progress_path, dict(expected=len(selected), completed=len(results), failed=failed, runs=results))
                 if consecutive >= args.max_consecutive_failures:
                     raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')
     finally:
         tools.set_tool_config(previous)
     if failed:
-        print(f'{len(failed)} trial(s) failed; rerun with --resume to retry them', flush=True)
+        # Nonzero, so a dependent cluster job does not start after a failed run.
+        raise SystemExit(f'{len(failed)} trial(s) failed; rerun with --resume to retry them')
 
 
 def build_plan(paths, arms, repetitions, seed):
@@ -231,9 +232,31 @@ def check_frozen(output, settings):
         raise ValueError(f'Settings differ from the prepared run: {", ".join(changed)}')
 
 
-def archive_partial(output, run_id):
+def write_json(path, data):
+    """Write via a temporary file and an atomic rename, so a crash never leaves a truncated file."""
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_text(json.dumps(data, indent=2))
+    os.replace(temporary, path)
+
+
+def completed_row(output, run_id):
+    """Summary of a trial's saved result, or None. A corrupt result is archived, so the trial reruns."""
+    path = output / f'{run_id}.json'
+    if not path.exists():
+        return None
+    try:
+        result = json.loads(path.read_text())
+        if result['run_id'] == run_id:
+            return summary_row(result)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        pass
+    archive_partial(output, run_id, path)
+    return None
+
+
+def archive_partial(output, run_id, *corrupt):
     """Keep evidence from a failed or interrupted attempt without letting it mix with the next one."""
-    leftovers = [output / f'{run_id}.calls.jsonl', output / f'{run_id}.error.json']
+    leftovers = [output / f'{run_id}.calls.jsonl', output / f'{run_id}.error.json', *corrupt]
     if not any(p.exists() for p in leftovers):
         return
     archive = output / 'failed_attempts'

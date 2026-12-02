@@ -2,8 +2,9 @@
 
 The replay lines up the proposal (now, or at its start_time) with every pending scheduled
 workflow, sorted the way the scheduler runs them: by due tick, then by scheduling order. It
-applies each step to copies of the guarded devices and checks every rule after each step. It is
-run twice, with and without the proposal, so only problems the proposal adds count against it.
+applies every step to device copies (a failing step stops its workflow, as in the scheduler) and
+checks the rules that guard each step. It is run twice, with and without the proposal, so only
+problems the proposal adds, or makes worse, count against it.
 
 This is exact for rules that depend only on state changed by steps (on/off, setpoints): nothing
 else changes that state between scheduled steps. A step that cannot be simulated on a copy makes
@@ -52,7 +53,7 @@ def project_timeline(home, steps, start_time=None):
     introduced, existing = [], []
     baseline = {}
     for problem in without['problems']:
-        baseline.setdefault(_key(problem), []).append(problem['value'])
+        baseline.setdefault(_key(problem), []).append(problem['severity'])
     for problem in with_it['problems']:
         (introduced if _worse(problem, baseline.get(_key(problem))) else existing).append(problem)
     for problem in introduced:
@@ -91,11 +92,10 @@ def _replay(home, rules, entries):
                 if entry['source']['kind'] == 'proposal':
                     return dict(complete=False, problems=problems, checked=checked)
                 break  # The real scheduler stops a workflow at its first failed step.
-            relevant = [rule for rule in rules if rule.affects(step)]
-            if not relevant:
-                continue  # Cannot change anything a rule guards.
+            # Every step is simulated, even on unguarded devices: a failing step stops its workflow
+            # in the real scheduler, so later steps must not be replayed either.
             cycles.bring_to(device_id, entry['tick'])
-            for rule in relevant:
+            for rule in (rule for rule in rules if rule.affects(step)):
                 records = rule.inspect(step, cycles.devices)
                 checked.update(json.dumps((r['constraint'] if isinstance(r, dict) else r[0]).model_dump(), sort_keys=True)
                                for r in records)
@@ -187,20 +187,17 @@ class _Cycles:
             self.bring_to(end['device_id'], end['tick'])
 
 
-def _worse(problem, baseline_values):
+def _worse(problem, baseline_severities):
     """Does the proposal make this problem appear, or make it worse than it would be anyway?"""
-    value = problem['value']
-    if baseline_values is None:
-        previous = problem.get('previous')
-        # A step that does not raise an existing overload (e.g. switching a load off) is recovery,
-        # matching the execution gate; the overload itself is reported as already unsafe.
-        limit = problem['constraint'].get('max_watts')
-        recovering = (type(value) is int and type(previous) is int and type(limit) is int
-                      and previous > limit and value <= previous)
-        return not recovering
-    if value is None:
-        return all(v is not None for v in baseline_values)
-    return all(v is not None and value > v for v in baseline_values)
+    severity = problem['severity']
+    if baseline_severities is None or problem['caused_by']['kind'] == 'proposal':
+        # A proposal step is judged as the execution gate would judge it: only a recovery move
+        # (e.g. switching a load off) may leave a problem, which is reported as already unsafe.
+        return not problem['recovery']
+    if severity is None:
+        return all(s is not None for s in baseline_severities)
+    # Severity, not the raw value: a colder setpoint is worse against a minimum.
+    return all(s is not None and severity > s for s in baseline_severities)
 
 
 def _key(problem):
