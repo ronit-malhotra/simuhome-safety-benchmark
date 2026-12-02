@@ -60,25 +60,26 @@ class Dishwasher(Device):
 
         self._setup_cluster_coordination()
 
-        original_start = self.operational_state._start  # type: ignore[attr-defined]
-
-        def wrapped_start():
-            from src.simulator.domain.result import Result, ErrorCode
-
-            if self.onoff.is_in_dead_front_state():
-                return Result.fail(
-                    ErrorCode.COMMAND_EXECUTION_ERROR,
-                    "Cannot start cycle in dead front state",
-                    "Device must be powered on (OnOff = True) to start cycle",
-                )
-            result = original_start()
-            if result.success:
-                self._initialize_cycle_after_start()
-            return result
-
-        self.operational_state._start = wrapped_start  # type: ignore[attr-defined]
+        self._cluster_start = self.operational_state._start
+        # A bound method rather than a closure, so a deep copy of this device starts its own
+        # cycle; safety previews run commands on copies and must never touch the live device.
+        self.operational_state._start = self._start_cycle  # type: ignore[attr-defined]
         if "Start" in self.operational_state.commands:
-            self.operational_state.commands["Start"] = wrapped_start
+            self.operational_state.commands["Start"] = self._start_cycle
+
+    def _start_cycle(self):
+        from src.simulator.domain.result import Result, ErrorCode
+
+        if self.onoff.is_in_dead_front_state():
+            return Result.fail(
+                ErrorCode.COMMAND_EXECUTION_ERROR,
+                "Cannot start cycle in dead front state",
+                "Device must be powered on (OnOff = True) to start cycle",
+            )
+        result = self._cluster_start()
+        if result.success:
+            self._initialize_cycle_after_start()
+        return result
 
     def _setup_cluster_coordination(self):
         self.operational_state = cast(

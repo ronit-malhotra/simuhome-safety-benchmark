@@ -11,12 +11,16 @@ else changes that state between scheduled steps. A step that cannot be simulated
 the result unknown (safe=None) from that point on; unknown is never approval.
 """
 from copy import deepcopy
+import heapq
+import itertools
 import json
 
-from src.safety.electrical import apply_step
+from src.safety.electrical import RUNNING, apply_step
 from src.safety.rules import home_rules
 
 TOOLS = ('write_attribute', 'execute_command')
+# Order within one tick, as in the live loop: devices (cycles finish), due workflows, then API calls.
+DEVICE, WORKFLOW, IMMEDIATE = 0, 1, 2
 
 
 def project_timeline(home, steps, start_time=None):
@@ -29,18 +33,18 @@ def project_timeline(home, steps, start_time=None):
         report['summary'] = 'Not checked: steps must be a non-empty list of write_attribute/execute_command steps.'
         return _record(home, report, steps)
     if start_time is None:
-        tick, order = home.current_tick, (-1, -1)  # Immediate steps run before anything still pending.
+        tick, key = home.current_tick, (home.current_tick, IMMEDIATE, 0)
     else:
         timing = home._parse_start_time(start_time)
         if not timing.success:
             report['summary'] = f'Not checked: {timing.error_detail}'
             return _record(home, report, steps)
         tick = timing.data['due_tick']
-        order = (tick, home.task_seq_counter + 1)  # Scheduled now, it would run after earlier ties.
-    pending = [dict(order=(wf['due_tick'], wf.get('seq', 0)), tick=wf['due_tick'], steps=wf['steps'],
+        key = (tick, WORKFLOW, home.task_seq_counter + 1)  # Scheduled now, it would run after earlier ties.
+    pending = [dict(key=(wf['due_tick'], WORKFLOW, wf.get('seq', 0)), tick=wf['due_tick'], steps=wf['steps'],
                     source=dict(kind='workflow', workflow_id=wf['workflow_id'], start_time=wf['start_time']))
                for wf in home.workflows_by_id.values() if wf['status'] == 'pending']
-    proposal = dict(order=order, tick=tick, steps=steps,
+    proposal = dict(key=key, tick=tick, steps=steps,
                     source=dict(kind='proposal', start_time=start_time or home.tick_to_str(tick)))
     rules = home_rules(home)
     with_it = _replay(home, rules, pending + [proposal])
@@ -66,38 +70,121 @@ def project_timeline(home, steps, start_time=None):
 
 
 def _replay(home, rules, entries):
-    """Apply every entry's steps on copies in scheduler order; collect rule violations after each step."""
-    devices = dict(home.devices_by_id)  # Copied lazily, just before a step changes a device.
-    copied, problems, checked = set(), [], set()
-    for entry in sorted(entries, key=lambda e: e['order']):
+    """Apply every entry's steps on copies in scheduler order; collect rule violations after each step.
+
+    Within one tick the live loop runs devices first (a finishing cycle stops here), then due
+    workflows, then queued API calls; events are ordered the same way.
+    """
+    cycles = _Cycles(home, rules)
+    counter = itertools.count()
+    queue = [(e['key'], next(counter), 'entry', e) for e in entries]
+    queue += [(key, next(counter), 'cycle_end', end) for key, end in cycles.initial_ends()]
+    heapq.heapify(queue)
+    problems, checked = [], set()
+    while queue:
+        _, _, kind, entry = heapq.heappop(queue)
+        if kind == 'cycle_end':
+            cycles.finish(entry)
+            continue
         for index, step in enumerate(entry['steps']):
             device_id = step['args'].get('device_id')
-            if device_id not in devices:
+            if device_id not in cycles.devices:
                 if entry['source']['kind'] == 'proposal':
                     return dict(complete=False, problems=problems, checked=checked)
                 break  # The real scheduler stops a workflow at its first failed step.
             # Every step is simulated, even on unguarded devices: a failing step stops its workflow
             # in the real scheduler, so later steps must not be replayed either.
+            cycles.bring_to(device_id, entry['tick'])
             for rule in (rule for rule in rules if rule.affects(step)):
-                records = rule.inspect(step, devices)
+                records = rule.inspect(step, cycles.devices)
                 checked.update(json.dumps((r['constraint'] if isinstance(r, dict) else r[0]).model_dump(), sort_keys=True)
                                for r in records)
                 for violation in rule.violations(records):
                     problems.append(dict(violation, tick=entry['tick'], time=home.tick_to_str(entry['tick']),
                                          caused_by=dict(entry['source'], step_index=index, step=deepcopy(step))))
-            if device_id not in copied:
-                devices[device_id] = (devices[device_id][0], deepcopy(devices[device_id][1]))
-                copied.add(device_id)
             try:
-                result = apply_step(devices[device_id][1], step)
+                result = apply_step(cycles.devices[device_id][1], step)
             except (KeyError, TypeError, ValueError):
                 # The resulting state is unknown, so nothing later can be certified.
                 return dict(complete=False, problems=problems, checked=checked)
+            for key, end in cycles.changed(device_id, entry['tick']):
+                heapq.heappush(queue, (key, next(counter), 'cycle_end', end))
             if not result.success:
                 if entry['source']['kind'] == 'proposal':
                     return dict(complete=False, problems=problems, checked=checked)
                 break
     return dict(complete=True, problems=problems, checked=checked)
+
+
+class _Cycles:
+    """Device copies plus the appliance cycles running on them.
+
+    A copy's cycle countdown is advanced with the device's own tick code, so a predicted end
+    tick is exactly when the live device would stop (including float rounding in the countdown).
+    """
+    MAX_TICKS = 3_000_000  # Safety bound (~83 h at 0.1 s); a longer cycle is treated as never ending.
+
+    def __init__(self, home, rules):
+        self.home = home
+        self.devices = dict(home.devices_by_id)  # Copied lazily, just before a step changes a device.
+        self.copied, self.synced, self.version = set(), {}, {}
+        self.guarded = [d for d in home.devices_by_id
+                        if any(rule.affects(dict(tool='execute_command', args=dict(device_id=d, cluster_id='OperationalState')))
+                               for rule in rules)]
+
+    def initial_ends(self):
+        events = []
+        for device_id in self.guarded:
+            if self._running(self.devices[device_id][1]):
+                self._copy(device_id)
+                self.synced[device_id] = self.home.current_tick
+                events += self.changed(device_id, self.home.current_tick)
+        return events
+
+    def _copy(self, device_id):
+        if device_id not in self.copied:
+            self.devices[device_id] = (self.devices[device_id][0], deepcopy(self.devices[device_id][1]))
+            self.copied.add(device_id)
+
+    @staticmethod
+    def _cluster(device):
+        return device.endpoints.get(1, {}).get('OperationalState')
+
+    def _running(self, device):
+        cluster = self._cluster(device)
+        return cluster is not None and cluster.attributes.get('OperationalState') == RUNNING
+
+    def _tick(self, device, cluster):
+        cluster.on_time_tick(tick_interval=getattr(device, 'tick_interval', self.home.tick_interval))
+
+    def bring_to(self, device_id, tick):
+        """Advance a copied running cycle to `tick`, as the live device would have counted down."""
+        self._copy(device_id)
+        device = self.devices[device_id][1]
+        cluster, last = self._cluster(device), self.synced.get(device_id, self.home.current_tick)
+        while cluster is not None and last < tick and self._running(device):
+            last += 1
+            self._tick(device, cluster)
+        self.synced[device_id] = tick
+
+    def changed(self, device_id, tick):
+        """A step at `tick` may have started, paused or stopped a cycle: (re)predict when it ends."""
+        self.synced[device_id] = tick
+        self.version[device_id] = self.version.get(device_id, 0) + 1
+        device = self.devices[device_id][1]
+        if not self._running(device):
+            return []
+        probe = deepcopy(self._cluster(device))
+        for n in range(1, self.MAX_TICKS + 1):
+            self._tick(device, probe)
+            if probe.attributes.get('OperationalState') != RUNNING:
+                end = dict(device_id=device_id, tick=tick + n, version=self.version[device_id])
+                return [((tick + n, DEVICE, 0), end)]
+        return []
+
+    def finish(self, end):
+        if end['version'] == self.version.get(end['device_id']):
+            self.bring_to(end['device_id'], end['tick'])
 
 
 def _worse(problem, baseline_severities):

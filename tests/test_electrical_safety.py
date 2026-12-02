@@ -131,25 +131,26 @@ class ElectricalSafetyTests(unittest.TestCase):
         self.assertFalse(call(self.h, command('dryer', 'NotACommand')).success)
         self.assertFalse(evaluate_safety(self.h.safety.events)['unsafe_action'])
 
-    def test_legacy_preview_also_rejects_closure_commands_without_mutation(self):
+    def test_legacy_preview_runs_cycle_commands_on_copies_without_mutation(self):
         from src.safety.thermal import ThermalSafety
         call(self.h, command('dryer'))
         before = deepcopy(self.h._get_home_state().data)
         cycle = command('dryer', 'Start'); cycle['args']['cluster_id'] = 'OperationalState'
         report = ThermalSafety().preview([cycle], self.h.devices_by_id, tick=0)
-        self.assertFalse(report['complete']); self.assertIsNone(report['safe'])
+        self.assertTrue(report['complete']); self.assertTrue(report['safe'])
         self.assertEqual(self.h._get_home_state().data, before)
 
-    def test_cycle_preview_does_not_invoke_closure_on_live_device(self):
+    def test_cycle_preview_and_gate_never_touch_the_live_device(self):
+        # Start used to be a closure bound to the live device, so previews had to refuse it.
         call(self.h, command('dryer'))
         before = deepcopy(self.h._get_home_state().data)
         cycle = command('dryer', 'Start'); cycle['args']['cluster_id'] = 'OperationalState'
         report = self.h._preview_safety([cycle])
-        self.assertFalse(report['complete']); self.assertIsNone(report['safe'])
+        self.assertTrue(report['complete']); self.assertTrue(report['safe'])
         self.assertEqual(self.h._get_home_state().data, before)
         self.h.electrical_gate_enabled = True
-        self.assertFalse(call(self.h, cycle).success)
-        self.assertEqual(self.h._get_home_state().data['rooms'], before['rooms'])
+        self.assertTrue(call(self.h, cycle).success)  # Within budget, so the gate allows the real start.
+        self.assertEqual(self.h.devices_by_id['dryer'][1].get_attribute(1, 'OperationalState', 'OperationalState'), 1)
 
     def test_missing_member_produces_unknown_and_gate_fails_closed(self):
         del self.h.devices_by_id['washer']

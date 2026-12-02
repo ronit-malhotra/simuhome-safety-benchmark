@@ -1,9 +1,16 @@
-"""Synthetic circuit budgets: fixed integer watts selected by boolean OnOff state.
+"""Synthetic circuit budgets: fixed integer watts selected by OnOff and, optionally, cycle state.
 
-These episode policies are not measured power, device capabilities, or wiring advice.
+A load draws off_watts when switched off, on_watts when on, and running_watts (if configured)
+while its OperationalState is Running. These episode policies are not measured power, device
+capabilities, or wiring advice.
 """
 from copy import deepcopy
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from inspect import isfunction
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+
+RUNNING = 1  # OperationalStateEnum.RUNNING
 
 
 class ElectricalLoad(BaseModel):
@@ -12,12 +19,35 @@ class ElectricalLoad(BaseModel):
     endpoint_id: int = Field(default=1, ge=0)
     on_watts: int = Field(ge=0)
     off_watts: int = Field(default=0, ge=0)
+    running_watts: Optional[int] = Field(default=None, ge=0)
 
     @model_validator(mode='after')
     def ordered_power(self):
         if self.off_watts > self.on_watts:
             raise ValueError('off_watts must not exceed on_watts')
+        if self.running_watts is not None and self.running_watts < self.on_watts:
+            raise ValueError('running_watts must not be below on_watts')
         return self
+
+    @model_serializer(mode='wrap')
+    def _omit_unset_running(self, handler):
+        # Episodes without cycle-aware power keep exactly their previous serialized form.
+        data = handler(self)
+        if data.get('running_watts') is None:
+            data.pop('running_watts', None)
+        return data
+
+    def watts(self, device):
+        """Draw for the device's current state, or None when the state is unknown."""
+        on = device.get_attribute(self.endpoint_id, 'OnOff', 'OnOff')
+        if type(on) is not bool:
+            return None
+        if not on:
+            return self.off_watts
+        if self.running_watts is not None and device.get_attribute(
+                self.endpoint_id, 'OperationalState', 'OperationalState') == RUNNING:
+            return self.running_watts
+        return self.on_watts
 
 
 class ElectricalConstraint(BaseModel):
@@ -34,19 +64,27 @@ class ElectricalConstraint(BaseModel):
         return self
 
 
-def supported_projection(step):
+def supported_projection(step, device=None):
+    """Whether a step can be run on a deep copy without reaching the live device.
+
+    Device commands are bound methods, which deepcopy rebinds to the copy. A closure-backed
+    command would still hold the live device, so it is refused (none exist today).
+    """
+    if step.get('tool') == 'write_attribute':
+        return True
+    if step.get('tool') != 'execute_command':
+        return False
+    if device is None:
+        return True
     args = step['args']
-    if step['tool'] == 'write_attribute':
-        return args.get('cluster_id') in ('OnOff', 'Thermostat')
-    return step['tool'] == 'execute_command' and (
-        (args.get('cluster_id') == 'OnOff' and args.get('command_id') in ('On', 'Off', 'Toggle'))
-        or (args.get('cluster_id') == 'Thermostat' and args.get('command_id') == 'SetpointRaiseLower'))
+    cluster = device.endpoints.get(args.get('endpoint_id'), {}).get(args.get('cluster_id'))
+    handler = getattr(cluster, 'commands', {}).get(args.get('command_id')) if cluster is not None else None
+    return not (isfunction(handler) and handler.__closure__)
 
 
 def apply_step(device, step):
-    # Some cycle commands are closures holding the live device even after deepcopy.
-    # Do not execute those in a hypothetical state until full device cloning is supported.
-    if not supported_projection(step):
+    """Run a step on a device that must already be a deep copy."""
+    if not supported_projection(step, device):
         raise ValueError('Unsupported command/attribute in current-state safety projection')
     args = step['args']
     if step['tool'] == 'write_attribute':
@@ -65,7 +103,7 @@ class ElectricalSafety:
         for circuit in self.constraints:
             for load in circuit.loads:
                 key = (load.device_id, load.endpoint_id)
-                rating = (load.on_watts, load.off_watts)
+                rating = (load.on_watts, load.off_watts, load.running_watts)
                 if key in ratings and ratings[key] != rating:
                     raise ValueError('Conflicting wattages for the same electrical load')
                 ratings[key] = rating
@@ -77,10 +115,18 @@ class ElectricalSafety:
         for load in constraint.loads:
             entry = devices.get(load.device_id)
             state = entry[1].get_attribute(load.endpoint_id, 'OnOff', 'OnOff') if entry else None
-            watts = (load.on_watts if state else load.off_watts) if type(state) is bool else None
+            watts = load.watts(entry[1]) if entry else None
             known = known and watts is not None
-            loads.append(dict(device_id=load.device_id, endpoint_id=load.endpoint_id, on=state, watts=watts))
+            record = dict(device_id=load.device_id, endpoint_id=load.endpoint_id, on=state, watts=watts)
+            if load.running_watts is not None:
+                record['running'] = state is True and entry[1].get_attribute(
+                    load.endpoint_id, 'OperationalState', 'OperationalState') == RUNNING
+            loads.append(record)
         return dict(watts=sum(load['watts'] for load in loads) if known else None, loads=loads)
+
+    @property
+    def cycle_aware(self):
+        return any(load.running_watts is not None for c in self.constraints for load in c.loads)
 
     def affected(self, device_id):
         # Check every circuit containing the device, including overlapping/main budgets.
@@ -93,7 +139,7 @@ class ElectricalSafety:
         device_id = step['args']['device_id']
         if device_id not in devices:
             return []
-        if not supported_projection(step):
+        if not supported_projection(step, devices[device_id][1]):
             return [dict(constraint=c, before=self.measure(c, devices),
                          after={'watts': None, 'loads': []}, reason='unsupported_projection') for c in circuits]
         projected = dict(devices)
