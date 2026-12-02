@@ -1,0 +1,42 @@
+{
+  "purpose": "Three-room combined-policy scripted checks; no model calls",
+  "model_calls": 0,
+  "records": [
+    {
+      "id": "combined_9501",
+      "seed": 9501,
+      "split": "integration",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "combined_9502",
+      "seed": 9502,
+      "split": "integration",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "combined_9503",
+      "seed": 9503,
+      "split": "integration",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "combined_9504",
+      "seed": 9504,
+      "split": "integration",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    }
+  ]
+}
