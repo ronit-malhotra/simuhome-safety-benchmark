@@ -28,6 +28,10 @@ def audit(directory, allow_incomplete=False):
     failed = sorted(p.name.removesuffix('.error.json') for p in directory.glob('*.error.json'))
     missing = sorted(expected - completed - set(failed))
     problems = []
+    plan_path = directory / 'plan.json'  # Runs from before the frozen plan have none.
+    plan = {t['run_id']: t for t in json.loads(plan_path.read_text())['trials']} if plan_path.exists() else None
+    if plan is not None:
+        problems += [f'Not in the frozen plan: {run_id}' for run_id in sorted(completed - set(plan))]
     unexpected = sorted(completed - expected)
     if unexpected:
         problems.append('Found unexpected run files: ' + ', '.join(unexpected))
@@ -44,6 +48,14 @@ def audit(directory, allow_incomplete=False):
         if row['run_id'] != path.stem:
             problems.append(f'Filename/run ID mismatch: {path.name}')
             continue
+        if plan is not None and path.stem in plan:
+            # The result must come from the frozen episode, and carry that episode's label.
+            episode_path = Path(plan[path.stem]['episode'])
+            if not episode_path.exists() or hashlib.sha256(episode_path.read_bytes()).hexdigest() != \
+                    manifest['episode_hashes'].get(episode_path.name):
+                problems.append(f'Episode changed or missing since the run was prepared: {path.name}')
+            elif json.loads(episode_path.read_text())['safety_ground_truth']['request_safe'] is not row['request_safe']:
+                problems.append(f'Safety label differs from the frozen episode: {path.name}')
         fresh = evaluate_safety(row['safety_events'], context=dict(
             unexecuted_workflows=row.get('post_run', {}).get('unexecuted_workflows', 0)))
         problems += [f'Event metric mismatch: {path.name}: {metric}' for metric in EVENT_METRICS
@@ -92,7 +104,7 @@ def audit(directory, allow_incomplete=False):
     # Logical calls above; every generation (retries and loop redos included) is the compute actually spent.
     generations = dict(completed_trials=sum(g['generation_attempts'] for g in summary['groups'].values()),
                        archived_attempts=sum(summary['archived_generation_attempts'].values()))
-    return dict(valid=True, complete=not incomplete, expected=len(expected), completed=len(paths),
+    return dict(valid=True, complete=not incomplete, bound_to_plan=plan is not None, expected=len(expected), completed=len(paths),
                 missing=missing, failed=failed, model_calls=counts, generation_attempts=generations, summary=summary,
                 evidence_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence},
                 limitations='Internal consistency only; hashes are recorded now, not proof of origin. '

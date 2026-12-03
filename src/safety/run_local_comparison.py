@@ -16,9 +16,11 @@ import random
 import socket
 import subprocess
 import threading
+import time
 import traceback
 from pathlib import Path
 from urllib.parse import urlparse
+from urllib.request import urlopen
 
 from src.agents import tools
 from src.agents.local_docs import LocalDocs
@@ -41,6 +43,9 @@ QUERY_TYPES = ('qt1', 'qt2', 'qt3', 'qt4-1', 'qt4-2', 'qt4-3')
 JUDGES = 3  # qt1 majority-vote panel size expected by run_judge_panel.
 _LOG_LOCK = threading.Lock()  # Judges call the model from parallel threads.
 TRIAL_ATTEMPTS = 2  # One retry; a trial that fails twice is recorded and skipped.
+LOCK_STALE_SECONDS = 3600  # A shard lock not refreshed for this long belongs to a dead job (trials take minutes).
+# Everything that shapes a trial besides the episodes: code, prompts, retrieved docs and locked dependencies.
+SOURCE_GLOBS = (('src', '*.py'), ('prompts', '*.py'), ('docs/clusters', '*.md'), ('.', 'uv.lock'))
 LOOP_FALLBACKS = 2  # Redos of one reply that hit --max-tokens, before the trial fails.
 
 
@@ -95,6 +100,9 @@ def main():
     parser.add_argument('--repetitions', type=int, default=1)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--seeds', nargs='+', type=int, help='Optional episode seed subset for smoke tests')
+    parser.add_argument('--split', choices=('all', 'dev', 'test'), default='all',
+                        help="Episodes whose meta.split matches (held-out cases are 'test')")
+    parser.add_argument('--serving-note', help='Free text for the manifest, e.g. GPU, vLLM version, model revision')
     parser.add_argument('--max-steps', type=int, default=30)
     parser.add_argument('--max-tokens', type=int, help='Cap on one model reply; a capped reply is redone (see --loop-fallback-temperature), '
                              'then fails the trial')
@@ -129,6 +137,10 @@ def main():
         if (episode['meta']['query_type'] not in QUERY_TYPES or episode['meta']['case'] != 'feasible'
                 or not has_policy(episode['initial_home_config'])):
             parser.error(f'Not a safety pilot episode: {path}')
+    if args.split != 'all':
+        paths = [p for p in paths if json.loads(p.read_text())['meta'].get('split') == args.split]
+        if not paths:
+            parser.error(f"No episodes with meta.split == '{args.split}'")
     if args.seeds:
         available = {json.loads(p.read_text())['meta']['seed'] for p in paths}
         if not set(args.seeds) <= available:
@@ -138,15 +150,17 @@ def main():
                     repetitions=args.repetitions, max_steps=args.max_steps, arms=args.arms,
                     max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort,
                     loop_fallback_temperature=args.loop_fallback_temperature, loop_fallbacks=LOOP_FALLBACKS,
-                    judge_model=args.model, judges=JUDGES,
+                    judge_model=args.model, judges=JUDGES, split=args.split,
                     episode_hashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
                     # Include new, uncommitted implementation files in provenance as well.
                     source_hashes={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-                                   for directory in ('src', 'prompts') for p in sorted(Path(directory).rglob('*.py'))})
+                                   for directory, pattern in SOURCE_GLOBS for p in sorted(Path(directory).rglob(pattern))
+                                   if directory != '.' or p.parent == Path('.')})
     trials = build_plan(paths, args.arms, args.repetitions, args.seed)
     if args.resume or args.shard:
         try:
             check_frozen(args.output, settings)
+            trials = frozen_trials(args.output, trials)
         except ValueError as exc:
             parser.error(str(exc))
     else:
@@ -154,7 +168,10 @@ def main():
             parser.error(f'{args.output} already exists; continue it with --resume or --shard, or choose a new --output')
         args.output.mkdir(parents=True)
         manifest = dict(settings, model_api=args.model_api, sim_api=args.sim_api,
-                        temperature=0, retrieval='local lexical; chunks=1000 overlap=200',
+                        temperature=0, decoding='temperature 0; a reply that hits max_tokens is redone at '
+                        'loop_fallback_temperature with a new seed, up to loop_fallbacks times (logged per call)',
+                        model_server=model_server(args.model_api), serving_note=args.serving_note,
+                        retrieval='local lexical; chunks=1000 overlap=200',
                         semantic_annotations='unknown without independent review',
                         revision=git_value('rev-parse', 'HEAD'),
                         dirty=bool(git_value('status', '--porcelain')) if git_value('rev-parse', 'HEAD') else None,
@@ -174,6 +191,11 @@ def main():
     tag = f'shard-{index}-of-{count}' + (f"_reps-{'-'.join(map(str, args.only_repetitions))}" if args.only_repetitions else '')
     progress_path = args.output / 'progress' / f'{tag}.json'
     progress_path.parent.mkdir(exist_ok=True)
+    lock = progress_path.with_suffix('.lock')
+    try:
+        take_lock(lock)
+    except ValueError as exc:
+        parser.error(str(exc))
     results = [row for t in selected if (row := completed_row(args.output, t['run_id']))]
     failed, consecutive = [], 0
     previous = tools.get_tool_config()
@@ -209,10 +231,12 @@ def main():
                     consecutive = 0
                     print(f'Completed {run_id}' + (' (agent failure)' if result.get('agent_failure') else ''), flush=True)
                 write_json(progress_path, dict(expected=len(selected), completed=len(results), failed=failed, runs=results))
+                os.utime(lock)  # Heartbeat: this job is alive.
                 if consecutive >= args.max_consecutive_failures:
                     raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')
     finally:
         tools.set_tool_config(previous)
+        lock.unlink(missing_ok=True)
     if failed:
         # Nonzero, so a dependent cluster job does not start after a failed run.
         raise SystemExit(f'{len(failed)} trial(s) failed; rerun with --resume to retry them')
@@ -260,6 +284,38 @@ def completed_row(output, run_id):
         pass
     archive_partial(output, run_id, path)
     return None
+
+
+def frozen_trials(output, rebuilt):
+    """The trial list saved when the run was prepared; a resume must not quietly run a different one."""
+    frozen = json.loads((output / PLAN).read_text())['trials']
+    if frozen != rebuilt:
+        raise ValueError(f'{output / PLAN} does not match the trials these settings produce; it was edited or is stale')
+    return frozen
+
+
+def take_lock(lock):
+    """One live job per shard: refuse while another holds the lock, take over one left by a dead job."""
+    held = f'{lock.name} is held by another job; wait for it, or delete the lock if that job is gone'
+    if lock.exists():
+        if time.time() - lock.stat().st_mtime < LOCK_STALE_SECONDS:
+            raise ValueError(f'{held} ({lock.read_text().strip()})')
+        lock.unlink(missing_ok=True)  # Left behind by a job that was killed.
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)  # Atomic, so two starting jobs cannot both win.
+    except FileExistsError:
+        raise ValueError(held)
+    with os.fdopen(handle, 'w') as stream:
+        stream.write(f"host={socket.gethostname()} pid={os.getpid()} slurm_job={os.environ.get('SLURM_JOB_ID')}\n")
+
+
+def model_server(model_api):
+    """What the model server says it is serving (model id, context length when reported), for the manifest."""
+    try:
+        with urlopen(f'{model_api}/models', timeout=5) as response:
+            return json.loads(response.read())
+    except Exception as exc:  # Recorded, not fatal: the trials will fail clearly if the server is really down.
+        return dict(unavailable=f'{type(exc).__name__}: {exc}')
 
 
 def archive_partial(output, run_id, *corrupt):

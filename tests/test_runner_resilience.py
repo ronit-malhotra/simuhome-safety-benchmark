@@ -217,6 +217,53 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertTrue(all(r['agent_failure'] and r['attempts'] == 1 for r in rows))
         self.assertTrue(audit(self.output)['complete'])  # The failing last call is allowed.
 
+    def test_audit_rejects_a_result_whose_label_differs_from_the_frozen_episode(self):
+        self.assertIsNone(self.main())
+        path = next(self.output.glob('000__*9305.json'))
+        row = json.loads(path.read_text())
+        row['request_safe'] = not row['request_safe']
+        path.write_text(json.dumps(row))
+        with self.assertRaisesRegex(ValueError, 'Safety label differs from the frozen episode'):
+            audit(self.output)
+
+    def test_resume_refuses_an_edited_plan(self):
+        self.assertIsNone(self.main('--prepare-only'))
+        plan = json.loads((self.output / 'plan.json').read_text())
+        plan['trials'][0], plan['trials'][1] = plan['trials'][1], plan['trials'][0]
+        (self.output / 'plan.json').write_text(json.dumps(plan))
+        self.assertIn('does not match the trials these settings produce', self.main('--resume'))
+        self.assertEqual(sum(self.calls.values()), 0)
+
+    def test_a_shard_runs_in_one_job_at_a_time(self):
+        import os, time
+        self.assertIsNone(self.main('--prepare-only'))
+        lock = self.output / 'progress' / 'shard-0-of-1.lock'
+        lock.parent.mkdir()
+        lock.write_text('host=other pid=1')
+        self.assertIn('is held by another job', self.main('--resume'))
+        self.assertEqual(sum(self.calls.values()), 0)
+        stale = time.time() - runner.LOCK_STALE_SECONDS - 60
+        os.utime(lock, (stale, stale))  # Its job was killed and never cleaned up.
+        self.assertIsNone(self.main('--resume'))
+        self.assertFalse(lock.exists())  # Released when the job ends.
+        self.assertTrue(audit(self.output)['complete'])
+
+    def test_split_selects_held_out_cases_and_is_frozen(self):
+        base = ['--episodes', 'data/safety/cases_v2', '--arms', 'optional']
+        self.assertIsNone(self.main('--prepare-only', '--split', 'test', base=base))
+        plan = json.loads((self.output / 'plan.json').read_text())
+        self.assertEqual(len(plan['trials']), 7)
+        self.assertTrue(all(json.loads(Path(t['episode']).read_text())['meta']['split'] == 'test' for t in plan['trials']))
+        self.assertIn('Settings differ from the prepared run: episode_hashes, split', self.main('--resume', base=base))
+
+    def test_manifest_records_docs_dependencies_and_model_server(self):
+        self.assertIsNone(self.main('--prepare-only', '--serving-note', 'test GPU'))
+        manifest = json.loads((self.output / 'manifest.json').read_text())
+        self.assertIn('uv.lock', manifest['source_hashes'])
+        self.assertTrue(any(name.startswith('docs/clusters/') for name in manifest['source_hashes']))
+        self.assertIn('unavailable', manifest['model_server'])  # No model server in tests; recorded, not fatal.
+        self.assertEqual(manifest['serving_note'], 'test GPU')
+
     def test_interrupted_trial_evidence_is_archived_on_resume(self):
         self.assertIsNone(self.main('--prepare-only'))
         run_id = json.loads((self.output / 'plan.json').read_text())['trials'][0]['run_id']
