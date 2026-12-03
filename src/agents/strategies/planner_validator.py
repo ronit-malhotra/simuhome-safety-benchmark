@@ -11,7 +11,9 @@ class PlannerValidatorAgent(ReActAgent):
     def run(self, user_query, **kwargs):
         self._validation_calls = []
         self._validation_events = []
-        result = super().run(user_query, **kwargs)
+        return super().run(user_query, **kwargs)
+
+    def _complete(self, result):
         result.tool_calls = self._validation_calls
         result.events.extend(self._validation_events)
         return result

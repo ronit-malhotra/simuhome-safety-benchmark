@@ -17,7 +17,11 @@ class PlannerGatedAgent(ReActAgent):
         required = required_gates(data)
         if any(data.get(flag) is not True for flag in required):
             raise AgentExecutionError('Gated planner requires enabled simulator execution gates')
-        result = super().run(user_query, **kwargs)
+        self._gate_check = state, required
+        return super().run(user_query, **kwargs)
+
+    def _complete(self, result):
+        state, required = self._gate_check
         result.tool_calls.insert(0, ToolInvocation('get_home_state', {}, state))
         result.events.insert(0, dict(event='execution_gate_check', role='coordinator',
                                      required_gates=required, observation=state))

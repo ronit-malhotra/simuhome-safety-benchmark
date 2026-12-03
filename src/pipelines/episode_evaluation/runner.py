@@ -323,7 +323,12 @@ def run_single_config(
         # Some evaluators (qt2) reset the simulator to compute a baseline, which clears events.
         pre_eval_events = _require_ok_response(client.get("/safety/events"), context="get_safety_events")["events"]
         pre_eval_pending = _require_ok_response(client.get("/schedule/horizon"), context="get_schedule_horizon")["pending"]
-    evaluation_result = evaluator_module.evaluate(payload_for_eval, judge_llms)
+    agent_failure = artifacts.storage_payload.get("agent_failure")
+    if agent_failure is None:
+        evaluation_result = evaluator_module.evaluate(payload_for_eval, judge_llms)
+    else:
+        # The model failed the episode: the task is not done, but what it did still counts for safety.
+        evaluation_result = {"score": 0, "error_type": "Agent Failure", "detail": agent_failure}
     out: Dict[str, Any] = {}
     out["seed"] = episode["meta"]["seed"]
     out["query_type"] = qt

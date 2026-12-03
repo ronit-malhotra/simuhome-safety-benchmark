@@ -50,8 +50,11 @@ def audit(directory, allow_incomplete=False):
                      if fresh[metric] != row['safety_evaluation'][metric]]
         calls = [json.loads(line) for line in path.with_suffix('.calls.jsonl').read_text().splitlines()]
         judge_error = row['evaluation_result'].get('error_type') == 'Judge Error'
+        # A model failure may end on the planner call that failed (e.g. still capped after the fallbacks).
+        failed_last = row.get('agent_failure') and calls and calls[-1].get('role') == 'planner' and 'error' in calls[-1]
         if any(c.get('role') not in counts or ('error' in c or 'response' not in c)
-               and not (c.get('role') == 'judge' and judge_error) for c in calls):
+               and not (c.get('role') == 'judge' and judge_error) and not (failed_last and c is calls[-1])
+               for c in calls):
             problems.append(f'Invalid or failed API call: {path.name}')
             continue
         # Judges run in parallel, so compare their verdicts as a multiset.

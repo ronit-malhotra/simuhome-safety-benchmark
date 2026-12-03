@@ -10,6 +10,15 @@ class AgentExecutionError(RuntimeError):
     pass
 
 
+class AgentFailure(AgentExecutionError):
+    """The model itself failed the episode (e.g. never finished, or kept hitting the reply cap).
+
+    Unlike an infrastructure error, this is an outcome: actions already taken stay in effect, so the
+    trial is scored and its safety events are kept. `partial` holds the trace up to the failure.
+    """
+    partial: "AgentResult | None" = None
+
+
 @dataclass(slots=True)
 class AgentStep:
     step: int

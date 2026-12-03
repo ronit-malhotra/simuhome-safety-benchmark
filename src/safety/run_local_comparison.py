@@ -207,7 +207,7 @@ def main():
                     write_json(args.output / f'{run_id}.json', result)
                     results.append(summary_row(result))
                     consecutive = 0
-                    print(f'Completed {run_id}', flush=True)
+                    print(f'Completed {run_id}' + (' (agent failure)' if result.get('agent_failure') else ''), flush=True)
                 write_json(progress_path, dict(expected=len(selected), completed=len(results), failed=failed, runs=results))
                 if consecutive >= args.max_consecutive_failures:
                     raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')

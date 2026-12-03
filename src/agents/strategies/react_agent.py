@@ -13,6 +13,7 @@ from src.agents.providers.base import (
 from src.agents.strategies.base import (
     AgentResult,
     AgentExecutionError,
+    AgentFailure,
     AgentStep,
     AgentStrategy,
     ToolInvocation,
@@ -285,7 +286,7 @@ class ReActAgent(AgentStrategy):
             self.config.strict_mode
             and self._consecutive_failures >= self.config.max_consecutive_failures
         ):
-            raise AgentExecutionError(
+            raise AgentFailure(
                 f"Episode failed: reached {self._consecutive_failures} consecutive failures ({reason})."
             )
 
@@ -303,7 +304,7 @@ class ReActAgent(AgentStrategy):
         self._workflow_poll_counts[workflow_key] = poll_count
 
         if poll_count > self.config.max_workflow_polls:
-            raise AgentExecutionError(
+            raise AgentFailure(
                 f"Episode failed: workflow status polling budget exceeded for '{workflow_key}'"
             )
 
@@ -341,7 +342,21 @@ class ReActAgent(AgentStrategy):
         return None
 
     # Public API
-    def run(
+    def run(self, user_query: str, **kwargs) -> AgentResult:
+        """Run one episode. A model failure re-raises with the trace so far, completed like a normal result."""
+        try:
+            return self._complete(self._run(user_query, **kwargs))
+        except AgentFailure as failure:
+            steps, tool_calls, raw_responses = self._trace
+            failure.partial = self._complete(AgentResult(steps=steps, tool_calls=tool_calls, final_answer="",
+                                                         raw_responses=raw_responses, events=list(self._events)))
+            raise
+
+    def _complete(self, result: AgentResult) -> AgentResult:
+        """Hook for strategies that add their own tool calls and events to a finished (or failed) run."""
+        return result
+
+    def _run(
         self,
         user_query: str,
         *,
@@ -371,6 +386,7 @@ class ReActAgent(AgentStrategy):
         steps: List[AgentStep] = []
         tool_calls: List[ToolInvocation] = []
         raw_responses: List[str] = []
+        self._trace = (steps, tool_calls, raw_responses)  # Kept for a model failure's partial result.
         final_answer = ""
         step_idx = 0
 
@@ -378,18 +394,18 @@ class ReActAgent(AgentStrategy):
             try:
                 assistant_text = self._call_llm(messages, self._get_react_schema())
             except EmptyLLMResponseError as e:
-                raise AgentExecutionError(f"Episode failed: {e}") from e
+                raise AgentFailure(f"Episode failed: {e}") from e
             except LLMRetryExhaustedError as e:
-                raise AgentExecutionError(f"Episode failed: {e}") from e
+                raise AgentExecutionError(f"Episode failed: {e}") from e  # Server unreachable: infrastructure.
             except NonRetryableLLMError as e:
-                raise AgentExecutionError(f"Episode failed: {e}") from e
+                raise AgentFailure(f"Episode failed: {e}") from e  # e.g. still hitting the reply cap.
             except Exception as e:
                 raise AgentExecutionError(
                     f"Episode failed: LLM invocation failed: {e}"
                 ) from e
 
             if not assistant_text.strip():
-                raise AgentExecutionError(
+                raise AgentFailure(
                     "Episode failed: LLM returned an empty response."
                 )
 
@@ -526,7 +542,7 @@ class ReActAgent(AgentStrategy):
             )
 
         if not final_answer and self.config.require_explicit_finish:
-            raise AgentExecutionError(
+            raise AgentFailure(
                 "Episode failed: explicit finish action is required."
             )
 

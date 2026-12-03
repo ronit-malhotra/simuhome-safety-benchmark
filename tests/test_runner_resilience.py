@@ -41,6 +41,7 @@ class RunnerResilienceTests(unittest.TestCase):
         self.calls = Counter()
         self.fail = Counter()  # run stem -> remaining failures
         FakeProvider.loops, FakeProvider.seen = 0, []
+        self.agent_fails = set()
         for target, replacement in (('OpenAIChatProvider', FakeProvider), ('run_single_config', self.fake_trial)):
             patcher = patch.object(runner, target, replacement)
             patcher.start()
@@ -49,6 +50,14 @@ class RunnerResilienceTests(unittest.TestCase):
     def fake_trial(self, *, cfg_path, agent_strategy, condition, main_llm, **_):
         key = (Path(cfg_path).stem, agent_strategy, condition)
         self.calls[key] += 1
+        if Path(cfg_path).stem in self.agent_fails:
+            # The model keeps hitting the reply cap: a model failure, returned as a scored trial.
+            FakeProvider.loops = 1 + runner.LOOP_FALLBACKS
+            try:
+                main_llm.generate([ChatMessage(role='user', content='go')])
+            except TruncatedLLMResponseError as exc:
+                return dict(evaluation_result={'score': 0, 'error_type': 'Agent Failure'}, safety_events=[],
+                            safety_evaluation=evaluate_safety([]), raw_responses=[], agent_failure=str(exc))
         reply = main_llm.generate([ChatMessage(role='user', content='go')])
         if self.fail[Path(cfg_path).stem] > 0:
             self.fail[Path(cfg_path).stem] -= 1
@@ -186,6 +195,15 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertEqual(FakeProvider.seen[:3], [(0, 42), (1.0, 1042), (1.0, 2042)])
         error = json.loads(next(self.output.glob('*.error.json')).read_text())
         self.assertIn('hit max_tokens', error['error'])
+
+    def test_model_failure_is_a_result_not_retried_and_passes_audit(self):
+        self.agent_fails.add('qt4-1_feasible_seed_9305')
+        self.assertIsNone(self.main())  # Not an infrastructure failure, so the run succeeds.
+        self.assertEqual(self.files('*.error.json'), [])
+        self.assertEqual([n for k, n in self.calls.items() if k[0] == 'qt4-1_feasible_seed_9305'], [1, 1])
+        rows = [json.loads(p.read_text()) for p in self.output.glob('*9305.json')]
+        self.assertTrue(all(r['agent_failure'] and r['attempts'] == 1 for r in rows))
+        self.assertTrue(audit(self.output)['complete'])  # The failing last call is allowed.
 
     def test_interrupted_trial_evidence_is_archived_on_resume(self):
         self.assertIsNone(self.main('--prepare-only'))

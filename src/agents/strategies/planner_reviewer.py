@@ -107,7 +107,9 @@ class PlannerReviewerAgent(ReActAgent):
             required = required_gates(data)
             if not self._ok(state) or any(data.get(flag) is not True for flag in required):
                 raise AgentExecutionError('Gated strategy requires an enabled simulator execution gate')
-        result = super().run(user_query, **kwargs)
+        return super().run(user_query, **kwargs)
+
+    def _complete(self, result):
         result.events.extend(self._review_records)
         # Reviewer calls are separately role-tagged in events; include real calls in accounting.
         result.tool_calls = self._all_tool_calls

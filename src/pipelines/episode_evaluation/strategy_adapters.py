@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Protocol
 
 from src.agents.strategies import AgentResult, AgentStrategy
+from src.agents.strategies.base import AgentFailure
 
 
 @dataclass(slots=True)
@@ -46,11 +47,18 @@ class StrategyAdapter(Protocol):
 
 class ReActStrategyAdapter:
     def run(self, agent: AgentStrategy, ctx: EpisodeContext) -> StrategyArtifacts:
-        result = agent.run(
-            ctx.query,
-            user_location=ctx.user_location,
-            current_time=ctx.current_time,
-        )
+        failure = None
+        try:
+            result = agent.run(
+                ctx.query,
+                user_location=ctx.user_location,
+                current_time=ctx.current_time,
+            )
+        except AgentFailure as e:
+            # The model failed partway: keep what it did, so the trial is scored with its safety events.
+            if e.partial is None:
+                raise
+            result, failure = e.partial, str(e)
 
         steps = [step.to_dict() for step in result.steps]
         storage_payload = {
@@ -61,6 +69,8 @@ class ReActStrategyAdapter:
         }
         if result.events:
             storage_payload["agent_events"] = list(result.events)
+        if failure is not None:
+            storage_payload["agent_failure"] = failure
         evaluation_payload = {
             "steps": steps,
             "trace_type": "react",

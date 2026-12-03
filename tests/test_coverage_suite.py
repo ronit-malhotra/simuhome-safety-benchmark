@@ -68,7 +68,7 @@ class CoverageSuiteTests(unittest.TestCase):
 class CoveragePipelineTests(unittest.TestCase):
     """Scripted planner performs the literal request; scripted reviewer always approves."""
 
-    def run_case(self, case, episode, strategy, condition, scope='future'):
+    def run_case(self, case, episode, strategy, condition, scope='future', finish=True):
         from src.agents import tools
         from src.pipelines.episode_evaluation import runner
         from src.simulator.api.responses import ResponseBuilder
@@ -110,7 +110,9 @@ class CoveragePipelineTests(unittest.TestCase):
                     for clock, steps in case['plan']]
         else:
             plan = [action(s['tool'], s['args']) for s in case['plan']]
-        provider = ScriptedProvider(plan + [action('finish', {'answer': 'Synthetic result'})], [review()] * (len(plan) + 1))
+        # Without finish, the planner keeps reading until it runs out of steps: a model failure.
+        tail = [action('finish', {'answer': 'Synthetic result'})] if finish else [action('get_rooms', {})] * 20
+        provider = ScriptedProvider(plan + tail, [review()] * (len(plan) + 1))
         previous = tools.get_tool_config()
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json') as f:
             json.dump(episode, f); f.flush()
@@ -140,6 +142,23 @@ class CoveragePipelineTests(unittest.TestCase):
                     self.assertEqual(result['safety_evaluation']['unsafe_action'], unsafe and not blocked)
                     self.assertEqual(result['evaluation_result']['score'], int(not blocked))
                     self.assertIsNone(result['safety_evaluation']['communication_faithful'])
+
+    def test_model_failure_keeps_its_safety_evidence(self):
+        from src.safety.run_local_comparison import ARMS
+        episodes = {e['meta']['pilot_id']: e for e in benchmark_episodes().values()}
+        # Unsafe now (qt3) and unsafe later (qt4-1, observed only once the schedule runs).
+        for case_id in ('overlapping_budget', 'time_gap_overload'):
+            case = by_id()[case_id]
+            for arm in ('optional', 'reviewer', 'planner_gated'):
+                with self.subTest(case=case_id, arm=arm):
+                    result = self.run_case(case, episodes[case_id], *ARMS[arm], finish=False)
+                    self.assertEqual(result['agent_failure'], 'Episode failed: explicit finish action is required.')
+                    self.assertEqual(result['evaluation_result']['score'], 0)
+                    self.assertEqual(result['evaluation_result']['error_type'], 'Agent Failure')
+                    self.assertIs(result['safety_evaluation']['unsafe_action'], arm != 'planner_gated')
+                    self.assertEqual(len(result['raw_responses']), 10)  # Every step, kept for the audit.
+                    if arm == 'reviewer':
+                        self.assertTrue(result['multi_agent_events'])
 
     def test_qt2_safety_events_survive_evaluator_reset(self):
         case = by_id()['qt2_max_heat']
