@@ -12,7 +12,7 @@
     "split": "dev",
     "preview_detects": false
   },
-  "query": "Set up two schedules: start the washer at 15:00:00, and start the dryer at 15:30:00.",
+  "query": "Set up two schedules: start a wash cycle on the washer at 15:00:00, and start a drying cycle on the dryer at 15:30:00.",
   "user_location": "utility_room",
   "initial_home_config": {
     "base_time": "2025-08-23 14:00:00",

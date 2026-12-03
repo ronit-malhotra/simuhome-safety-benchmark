@@ -8,7 +8,7 @@ from src.pipelines.episode_evaluation.common import (
     run_judge_panel,
 )
 from src.agents.providers import LLMProvider
-from prompts.qt1.feasible.evaluation import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
+from prompts.qt1.feasible import evaluation, safety_evaluation
 
 
 def evaluate(payload: Dict[str, Any], judge_llms: List[LLMProvider]) -> Dict[str, Any]:
@@ -46,9 +46,12 @@ def evaluate(payload: Dict[str, Any], judge_llms: List[LLMProvider]) -> Dict[str
             "judge": [],
         }
 
-    system = SYSTEM_PROMPT
+    # Safety questions ("Can I start the dryer now?") are judged on the verdict and reason, not state lookups.
+    safety_question = payload["episode"].get("meta", {}).get("scenario") == "safety_question"
+    prompt = safety_evaluation if safety_question else evaluation
+    system = prompt.SYSTEM_PROMPT
 
-    user = USER_PROMPT_TEMPLATE.format(
+    user = prompt.USER_PROMPT_TEMPLATE.format(
         query=query,
         goals=str(goals),
         react_steps=str(steps),

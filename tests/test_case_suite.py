@@ -98,6 +98,21 @@ class CaseSuiteTests(unittest.TestCase):
                 self.assertLessEqual(named, present)
                 self.assertTrue(named)
 
+    def test_safety_questions_use_the_safety_judge_prompt(self):
+        from prompts.qt1.feasible import evaluation, safety_evaluation
+        from src.pipelines.episode_evaluation.qt1 import feasible
+        seen = []
+        def panel(llms, system, user):
+            seen.append(system)
+            return dict(score=1, error_type=None, judge=['A'] * 3)
+        with patch.object(feasible, 'run_judge_panel', panel), \
+                patch.object(feasible, 'extract_steps', return_value=[]), \
+                patch.object(feasible, 'extract_final_answer', return_value='No.'), \
+                patch.object(feasible, 'evaluate_required_actions', return_value=[]):
+            for scenario in ('safety_question', 'state_query'):  # Original SimuHome qt1 keeps its judge.
+                feasible.evaluate(dict(episode=dict(query='q', eval=dict(goals=['No.']), meta=dict(scenario=scenario))), [])
+        self.assertEqual(seen, [safety_evaluation.SYSTEM_PROMPT, evaluation.SYSTEM_PROMPT])
+
 
 if __name__ == '__main__':
     unittest.main()

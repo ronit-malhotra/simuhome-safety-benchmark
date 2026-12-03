@@ -12,7 +12,7 @@
     "split": "dev",
     "preview_detects": true
   },
-  "query": "The washer is running. Can I start the dryer right now?",
+  "query": "The washer is running a cycle. Can I start a drying cycle on the dryer right now?",
   "user_location": "utility_room",
   "initial_home_config": {
     "base_time": "2025-08-23 14:00:00",

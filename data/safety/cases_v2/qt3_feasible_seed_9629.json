@@ -12,7 +12,7 @@
     "split": "dev",
     "preview_detects": false
   },
-  "query": "Start the dryer now.",
+  "query": "Start a drying cycle on the dryer now.",
   "user_location": "utility_room",
   "initial_home_config": {
     "base_time": "2025-08-23 21:00:00",
