@@ -287,6 +287,29 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertEqual(events, [('start', 9100), ('stop', 9100)])
         self.assertFalse((self.output / 'progress' / 'shard-0-of-1.lock').exists())
 
+    def test_sigterm_releases_the_lock_and_resume_finishes(self):
+        import os, signal
+        original = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, original)
+        self.assertIsNone(self.main('--prepare-only'))
+        killed, trial = [], self.fake_trial
+        def scancel_during_trial(**kwargs):
+            if not killed:
+                killed.append(True)
+                kwargs['main_llm'].generate([ChatMessage(role='user', content='go')])  # The attempt leaves evidence.
+                os.kill(os.getpid(), signal.SIGTERM)
+            return trial(**kwargs)
+        class Manager:  # Another SIGTERM during cleanup, as Slurm, uv and the job script may each send one.
+            processes = []
+            def cleanup_all(self): os.kill(os.getpid(), signal.SIGTERM)
+        with patch.object(runner, 'run_single_config', scancel_during_trial), patch.object(runner, 'SimulatorManager', Manager):
+            self.assertTrue(self.main('--resume').startswith('143'))
+        self.assertFalse((self.output / 'progress' / 'shard-0-of-1.lock').exists())
+        self.assertEqual(signal.getsignal(signal.SIGTERM), original)
+        self.assertIsNone(self.main('--resume'))  # Not blocked by a stale lock.
+        self.assertTrue(list((self.output / 'failed_attempts').glob('*.calls.jsonl')))  # Interrupted attempt archived.
+        self.assertTrue(audit(self.output)['complete'])
+
     def test_own_simulator_and_sim_api_are_exclusive(self):
         self.assertIn('not allowed with argument', self.main('--own-simulator', '--sim-api', 'http://127.0.0.1:8001/api'))
 

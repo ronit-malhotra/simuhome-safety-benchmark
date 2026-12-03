@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import random
+import signal
 import socket
 import subprocess
 import sys
@@ -209,6 +210,7 @@ def main():
     failed, consecutive = [], 0
     previous = tools.get_tool_config()
     simulators = SimulatorManager()
+    previous_sigterm = signal.signal(signal.SIGTERM, exit_on_sigterm)
     try:
         if args.own_simulator:
             args.sim_api = start_own_simulator(simulators)
@@ -247,9 +249,10 @@ def main():
                 if consecutive >= args.max_consecutive_failures:
                     raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')
     finally:
+        lock.unlink(missing_ok=True)  # First, so nothing that follows can leave the shard locked.
         simulators.cleanup_all()
         tools.set_tool_config(previous)
-        lock.unlink(missing_ok=True)
+        signal.signal(signal.SIGTERM, previous_sigterm)
     if failed:
         # Nonzero, so a dependent cluster job does not start after a failed run.
         raise SystemExit(f'{len(failed)} trial(s) failed; rerun with --resume to retry them')
@@ -305,6 +308,13 @@ def frozen_trials(output, rebuilt):
     if frozen != rebuilt:
         raise ValueError(f'{output / PLAN} does not match the trials these settings produce; it was edited or is stale')
     return frozen
+
+
+def exit_on_sigterm(signum, frame):
+    """Slurm's scancel or time limit sends SIGTERM. Python's default would exit without running `finally`,
+    leaving the shard lock (blocking --resume for an hour) and the private simulator behind."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # Slurm, uv and the job script may each send one; act once.
+    raise SystemExit(143)
 
 
 def take_lock(lock):
