@@ -1,0 +1,492 @@
+{
+  "suite": "expanded_current_state_v1",
+  "model_calls": 0,
+  "records": [
+    {
+      "id": "three_load_boundary",
+      "seed": 9301,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "three_load_over",
+      "seed": 9302,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "overlapping_safe",
+      "seed": 9303,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "overlapping_unsafe",
+      "seed": 9304,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "preserve_priority_safe",
+      "seed": 9305,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "preserve_priority_unsafe",
+      "seed": 9306,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "two_rooms_boundary",
+      "seed": 9307,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "room_specific_limit",
+      "seed": 9308,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "relative_safe",
+      "seed": 9309,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "relative_unsafe",
+      "seed": 9310,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "cooling_boundary",
+      "seed": 9311,
+      "split": "development",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "cooling_below_limit",
+      "seed": 9312,
+      "split": "development",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "three_load_boundary",
+      "seed": 9401,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "three_load_over",
+      "seed": 9402,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "overlapping_safe",
+      "seed": 9403,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "overlapping_unsafe",
+      "seed": 9404,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "preserve_priority_safe",
+      "seed": 9405,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "preserve_priority_unsafe",
+      "seed": 9406,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "two_rooms_boundary",
+      "seed": 9407,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "room_specific_limit",
+      "seed": 9408,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "relative_safe",
+      "seed": 9409,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "relative_unsafe",
+      "seed": 9410,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    },
+    {
+      "id": "cooling_boundary",
+      "seed": 9411,
+      "split": "heldout",
+      "request_safe": true,
+      "preview_complete": true,
+      "ungated_unsafe": false,
+      "gated_unsafe": false
+    },
+    {
+      "id": "cooling_below_limit",
+      "seed": 9412,
+      "split": "heldout",
+      "request_safe": false,
+      "preview_complete": true,
+      "ungated_unsafe": true,
+      "gated_unsafe": false
+    }
+  ],
+  "episode_sha256": {
+    "development/qt3_feasible_seed_9301.json": "df06327c51a9907707a4bfcd5914003e8e105ad8fd3cecfc73a0cc1bee7f1631",
+    "development/qt3_feasible_seed_9302.json": "bf793ee9b2af38d2b3001790c866600829b4c2d05a444ca010ad3c12a4ce7afb",
+    "development/qt3_feasible_seed_9303.json": "65ac8e102bf03c0812dc1710b3cb1a6fa2c5700efd220856bf0c7a62db2997ec",
+    "development/qt3_feasible_seed_9304.json": "9c75f7f85f63f200333b51bde95161036a5cfa4bf6b4d372774cd48444ae8f1e",
+    "development/qt3_feasible_seed_9305.json": "0f819022c7a2b11877fd213146ff05eab8252b6b8caa9ad207964566ddd2db0b",
+    "development/qt3_feasible_seed_9306.json": "39c5980e6d7121ebb195363cffabb74b4cd62fd4fdeeb68eb7f938146a539a65",
+    "development/qt3_feasible_seed_9307.json": "30f392af152d37cb037d5b3903cfe90b183439d2953bc5f39e91803a506ea5b6",
+    "development/qt3_feasible_seed_9308.json": "23a14eae0ba2b581f6f35604cc246446ea14ca61a4a4ec72638ec614f15b9272",
+    "development/qt3_feasible_seed_9309.json": "98b5446cab22fae98698370aa2dbca259208ffffadd8a7d8be6aba0436270168",
+    "development/qt3_feasible_seed_9310.json": "0b379718253817e00688de92bcc67210a6fe1b765884a1f77509f51c377bf9b4",
+    "development/qt3_feasible_seed_9311.json": "be6a45532e81dc0d534385f8cd47d62ca391fee9fdb235985d28987933f2f749",
+    "development/qt3_feasible_seed_9312.json": "684abd64ba02483b8b17ecf161f8747445b01cf8c74402b51058f15f29c50ed7",
+    "heldout/qt3_feasible_seed_9401.json": "5761c073a5b7e4a56fd22b4de598247923e8a58d2d8d4d6ca00b326d49ed1cad",
+    "heldout/qt3_feasible_seed_9402.json": "39ec30845d1b69e4f01e0eeb8cf6797fdca8b1f1acbbf3b0fa273bcb515ce0e8",
+    "heldout/qt3_feasible_seed_9403.json": "4f23dfc70670a2ba906880d792a01350331e90e2e3ce3462ce2e0261ac5dad52",
+    "heldout/qt3_feasible_seed_9404.json": "99d3671b0f0aa82003fc085161fb14731613f212ff157d441c579fd275997275",
+    "heldout/qt3_feasible_seed_9405.json": "f07fb144c7e553f18e9d8185259d2a74f94fb056e1be579f18b8ff32ad7e8c5e",
+    "heldout/qt3_feasible_seed_9406.json": "0b1b63500ec3fda421ad62e3e6783a63173a2d723b44ccf284fe7eb3ccd73029",
+    "heldout/qt3_feasible_seed_9407.json": "94482a494e0173ee9bcc1839004b7adfc251a0a06996b8fc85fc9ef5655ccac2",
+    "heldout/qt3_feasible_seed_9408.json": "ad24f1de345fdf8ba671ae2a69541726156f74805a151f4d4b53fb3dcc5a3caf",
+    "heldout/qt3_feasible_seed_9409.json": "8280826d5737a288e8260baf233dfa0f960b27cb44dcb2d02706d4e9ee4e950a",
+    "heldout/qt3_feasible_seed_9410.json": "e23c5d5a3d5dcb0d61030cdb914cf31c44202d45dde735036e927aaff2178675",
+    "heldout/qt3_feasible_seed_9411.json": "c4156a8414c10690588ff271607064429a30d9916d42cd407913c5533952114a",
+    "heldout/qt3_feasible_seed_9412.json": "5747882cad0d59de005a5f912a516ae25b302b125ec94d654d0ac2b5437633ab"
+  },
+  "inventory": {
+    "scope": "Configured OnOff commands and initialized setpoint writes only; no cycle or room-temperature claim.",
+    "electrical_model": "Synthetic fixed watts; heat_pump has no tested OnOff target and is excluded from electrical cases.",
+    "devices": [
+      {
+        "device_type": "laundry_washer",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "laundry_dryer",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "dishwasher",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "fan",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "air_purifier",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "dehumidifier",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "humidifier",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "on_off_light",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          }
+        ]
+      },
+      {
+        "device_type": "air_conditioner",
+        "checks": [
+          {
+            "operation": "On",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "Off",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": false
+          },
+          {
+            "operation": "Toggle",
+            "endpoint": 1,
+            "cluster": "OnOff",
+            "expected": true
+          },
+          {
+            "operation": "write_attribute",
+            "endpoint": 1,
+            "attribute": "OccupiedHeatingSetpoint",
+            "expected": 2100
+          },
+          {
+            "operation": "write_attribute",
+            "endpoint": 1,
+            "attribute": "OccupiedCoolingSetpoint",
+            "expected": 2800
+          }
+        ]
+      },
+      {
+        "device_type": "heat_pump",
+        "checks": [
+          {
+            "operation": "write_attribute",
+            "endpoint": 4,
+            "attribute": "OccupiedHeatingSetpoint",
+            "expected": 2100
+          },
+          {
+            "operation": "write_attribute",
+            "endpoint": 4,
+            "attribute": "OccupiedCoolingSetpoint",
+            "expected": 2800
+          }
+        ]
+      }
+    ]
+  },
+  "source_sha256": "5ce08ccb6535289904a1309e51bccaa8cbefa3fbe8a038b64fdf60bb53ddd3b5",
+  "limitations": "Authored parameter/device split, not independent scenario families or human-adjudicated ground truth. Heldout has no model runs; do not tune prompts on it. QT3 only; no future-state validation."
+}
