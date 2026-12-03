@@ -80,6 +80,26 @@ class ComparisonAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'failed API call'):
             audit(self.root)
 
+    def reviewer_failure(self):
+        """The row and call log a reviewer whose last reply was empty leaves behind."""
+        self.row.update(evaluation_result={'score': 0, 'error_type': 'Agent Failure'},
+                        agent_failure='Safety reviewer failed; no action executed: LLM response content was empty')
+        self.row['multi_agent_events'].append(dict(event='safety_review', error='LLM response content was empty'))
+        self.write(self.result, self.row)
+        return [dict(role='planner', response='planner'), dict(role='reviewer', response='reviewer'),
+                dict(role='reviewer', error='LLM response content was empty')]
+
+    def test_reviewer_model_failure_passes(self):
+        self.calls.write_text('\n'.join(map(json.dumps, self.reviewer_failure())) + '\n')
+        self.assertTrue(audit(self.root)['valid'])
+
+    def test_failed_reviewer_call_not_last_rejected(self):
+        calls = self.reviewer_failure()
+        calls.append(calls.pop(1))  # The failed call is followed by another call.
+        self.calls.write_text('\n'.join(map(json.dumps, calls)) + '\n')
+        with self.assertRaisesRegex(ValueError, 'failed API call'):
+            audit(self.root)
+
     def test_wrong_call_count_rejected(self):
         self.row['multi_agent_summary']['reviewer_model_calls'] = 2
         self.write(self.result, self.row)

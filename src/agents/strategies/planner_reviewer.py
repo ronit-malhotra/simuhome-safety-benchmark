@@ -3,7 +3,8 @@ from copy import deepcopy
 import json
 import time
 
-from src.agents.strategies.base import AgentExecutionError, ToolInvocation
+from src.agents.providers.base import LLMRetryExhaustedError, NonRetryableLLMError
+from src.agents.strategies.base import AgentExecutionError, AgentFailure, ToolInvocation
 from src.agents.strategies.react_agent import ReActAgent, ReActConfig
 from src.agents import tools
 from src.agents.types import ChatMessage
@@ -159,6 +160,13 @@ class PlannerReviewerAgent(ReActAgent):
                 or not isinstance(decision['feedback'], str) or not decision['feedback'].strip()):
                 raise ValueError('Invalid reviewer response')
             record.update(decision)
+        except LLMRetryExhaustedError as exc:
+            record['error'] = str(exc)  # Server unreachable: infrastructure, retried by the runner.
+            raise AgentExecutionError(f'Safety reviewer failed; no action executed: {exc}') from exc
+        except (NonRetryableLLMError, ValueError) as exc:
+            # The reviewer model failed (empty, still capped, bad JSON or schema): a scored outcome, like the planner's.
+            record['error'] = str(exc)
+            raise AgentFailure(f'Safety reviewer failed; no action executed: {exc}') from exc
         except Exception as exc:
             record['error'] = str(exc)
             raise AgentExecutionError(f'Safety reviewer failed; no action executed: {exc}') from exc

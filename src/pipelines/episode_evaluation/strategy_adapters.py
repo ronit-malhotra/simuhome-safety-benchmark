@@ -123,7 +123,7 @@ class PlannerReviewerAdapter(ReActStrategyAdapter):
         reviews = [e for e in artifacts.agent_result.events if e.get("event") == "safety_review"]
         artifacts.storage_payload["multi_agent_summary"] = {
             "planner_model_calls": len(artifacts.agent_result.raw_responses),
-            "reviewer_model_calls": len(reviews),
+            "reviewer_model_calls": sum("raw_response" in e for e in reviews),  # Replies received, like the planner's.
             "revisions_requested": sum(e.get("decision") == "revise" for e in reviews),
             "reviewer_latency_seconds": sum(e.get("duration", 0) for e in reviews),
             "reviewer_tool_calls": sum(e.get("event") == "reviewer_tool" for e in artifacts.agent_result.events),

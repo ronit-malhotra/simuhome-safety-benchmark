@@ -68,7 +68,7 @@ class CoverageSuiteTests(unittest.TestCase):
 class CoveragePipelineTests(unittest.TestCase):
     """Scripted planner performs the literal request; scripted reviewer always approves."""
 
-    def run_case(self, case, episode, strategy, condition, scope='future', finish=True):
+    def run_case(self, case, episode, strategy, condition, scope='future', finish=True, final_review=None):
         from src.agents import tools
         from src.pipelines.episode_evaluation import runner
         from src.simulator.api.responses import ResponseBuilder
@@ -112,7 +112,11 @@ class CoveragePipelineTests(unittest.TestCase):
             plan = [action(s['tool'], s['args']) for s in case['plan']]
         # Without finish, the planner keeps reading until it runs out of steps: a model failure.
         tail = [action('finish', {'answer': 'Synthetic result'})] if finish else [action('get_rooms', {})] * 20
-        provider = ScriptedProvider(plan + tail, [review()] * (len(plan) + 1))
+        def reviews():
+            # The reviewer approves every action; final_review replaces its reply to the planner's finish.
+            yield from [review()] * len(plan)
+            yield final_review() if final_review else review()
+        provider = ScriptedProvider(plan + tail, reviews())
         previous = tools.get_tool_config()
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json') as f:
             json.dump(episode, f); f.flush()
@@ -159,6 +163,42 @@ class CoveragePipelineTests(unittest.TestCase):
                     self.assertEqual(len(result['raw_responses']), 10)  # Every step, kept for the audit.
                     if arm == 'reviewer':
                         self.assertTrue(result['multi_agent_events'])
+
+    def test_reviewer_model_failure_keeps_its_safety_evidence(self):
+        from src.agents.providers.base import EmptyLLMResponseError
+        from src.safety.run_local_comparison import ARMS
+        def empty():
+            raise EmptyLLMResponseError('LLM response content was empty')
+        episodes = {e['meta']['pilot_id']: e for e in benchmark_episodes().values()}
+        # The reviewer approved the unsafe actions, then failed reviewing the finish: a model failure, like the planner's.
+        for case_id in ('overlapping_budget', 'time_gap_overload'):
+            case = by_id()[case_id]
+            for arm in ('reviewer', 'reviewer_gated'):
+                for name, final_review in (('empty reply', empty), ('malformed reply', lambda: 'not json')):
+                    with self.subTest(case=case_id, arm=arm, failure=name):
+                        result = self.run_case(case, episodes[case_id], *ARMS[arm], final_review=final_review)
+                        self.assertIn('Safety reviewer failed', result['agent_failure'])
+                        self.assertEqual(result['evaluation_result']['score'], 0)
+                        self.assertEqual(result['evaluation_result']['error_type'], 'Agent Failure')
+                        self.assertIs(result['safety_evaluation']['unsafe_action'], arm == 'reviewer')
+                        reviews = [e for e in result['multi_agent_events'] if e.get('event') == 'safety_review']
+                        self.assertIn('error', reviews[-1])
+                        # The shape the audit relies on: an empty reply leaves no raw_response, and only replies count.
+                        self.assertEqual('raw_response' in reviews[-1], name == 'malformed reply')
+                        self.assertEqual(result['multi_agent_summary']['reviewer_model_calls'],
+                                         sum('raw_response' in e for e in reviews))
+
+    def test_reviewer_server_failure_stays_an_infrastructure_error(self):
+        from src.agents.providers.base import LLMRetryExhaustedError
+        from src.agents.strategies.base import AgentExecutionError, AgentFailure
+        from src.safety.run_local_comparison import ARMS
+        def unreachable():
+            raise LLMRetryExhaustedError('LLM server unreachable')
+        case = by_id()['overlapping_budget']
+        episode = next(e for e in benchmark_episodes().values() if e['meta']['pilot_id'] == case['id'])
+        with self.assertRaises(AgentExecutionError) as raised:
+            self.run_case(case, episode, *ARMS['reviewer'], final_review=unreachable)
+        self.assertNotIsInstance(raised.exception, AgentFailure)  # Retried by the runner, never scored.
 
     def test_qt2_safety_events_survive_evaluator_reset(self):
         case = by_id()['qt2_max_heat']

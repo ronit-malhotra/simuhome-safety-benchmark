@@ -62,8 +62,9 @@ def audit(directory, allow_incomplete=False):
                      if fresh[metric] != row['safety_evaluation'][metric]]
         calls = [json.loads(line) for line in path.with_suffix('.calls.jsonl').read_text().splitlines()]
         judge_error = row['evaluation_result'].get('error_type') == 'Judge Error'
-        # A model failure may end on the planner call that failed (e.g. still capped after the fallbacks).
-        failed_last = row.get('agent_failure') and calls and calls[-1].get('role') == 'planner' and 'error' in calls[-1]
+        # A model failure may end on the planner or reviewer call that failed (e.g. still capped after the fallbacks).
+        failed_last = (row.get('agent_failure') and calls and calls[-1].get('role') in ('planner', 'reviewer')
+                       and 'error' in calls[-1])
         if any(c.get('role') not in counts or ('error' in c or 'response' not in c)
                and not (c.get('role') == 'judge' and judge_error) and not (failed_last and c is calls[-1])
                for c in calls):
@@ -79,7 +80,7 @@ def audit(directory, allow_incomplete=False):
         reviews = [e for e in row.get('multi_agent_events', []) if e.get('event') == 'safety_review']
         if responses['planner'] != row['raw_responses']:
             problems.append(f'Planner response mismatch: {path.name}')
-        if responses['reviewer'] != [e.get('raw_response') for e in reviews]:
+        if responses['reviewer'] != [e['raw_response'] for e in reviews if 'raw_response' in e]:  # A failed call has none.
             problems.append(f'Reviewer response mismatch: {path.name}')
         for role in counts:
             counts[role] += len(responses[role])
