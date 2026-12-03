@@ -251,19 +251,19 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertTrue(audit(self.output)['complete'])
 
     def own_simulators(self, healthy=True):
-        """Fake the simulator subprocess: each start gets the next port; records starts and cleanups."""
+        """Fake the simulator subprocess (a real one: test_planner_reviewer); records starts and cleanups."""
         events, ports = [], iter(range(9100, 9200))
-        class Allocator:
-            def allocate(self): return next(ports)
         class Manager:
-            def __init__(self): self.started = []
-            def start_simulator(self, model, port):
-                self.started.append(port); events.append(('start', port))
-                return dict(port=port)
+            def __init__(self): self.processes = []
             def cleanup_all(self):
-                events.extend(('stop', port) for port in self.started)
-        for target, replacement in (('PortAllocator', Allocator), ('SimulatorManager', Manager),
-                                    ('_wait_for_simulator', lambda simulator, timeout: healthy)):
+                events.extend(('stop', s['port']) for s in self.processes)
+        def start(simulators):
+            port = next(ports)
+            simulators.processes.append(dict(port=port)); events.append(('start', port))
+            if not healthy:
+                raise SystemExit(f'Own simulator on port {port} did not become healthy within 60s')
+            return f'http://127.0.0.1:{port}/api'
+        for target, replacement in (('SimulatorManager', Manager), ('start_own_simulator', start)):
             patcher = patch.object(runner, target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)

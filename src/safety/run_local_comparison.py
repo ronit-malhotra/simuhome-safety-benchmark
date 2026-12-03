@@ -15,6 +15,7 @@ import os
 import random
 import socket
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -26,7 +27,7 @@ from src.agents import tools
 from src.agents.local_docs import LocalDocs
 from src.agents.providers.base import TruncatedLLMResponseError
 from src.agents.providers.openai_provider import OpenAIChatProvider
-from src.cli.parallel_model_evaluation import PortAllocator, SimulatorManager, _wait_for_simulator
+from src.cli.parallel_model_evaluation import SimulatorManager, _wait_for_simulator
 from src.pipelines.episode_evaluation.runner import run_single_config
 from src.safety.rules import has_policy
 
@@ -48,6 +49,9 @@ LOCK_STALE_SECONDS = 3600  # A shard lock not refreshed for this long belongs to
 # Everything that shapes a trial besides the episodes: code, prompts, retrieved docs and locked dependencies.
 SOURCE_GLOBS = (('src', '*.py'), ('prompts', '*.py'), ('docs/clusters', '*.md'), ('.', 'uv.lock'))
 LOOP_FALLBACKS = 2  # Redos of one reply that hit --max-tokens, before the trial fails.
+# Serve the simulator on an already-bound socket passed by file descriptor (see start_own_simulator).
+OWN_SIMULATOR = ('import socket, sys, uvicorn; uvicorn.Server(uvicorn.Config("src.simulator.api.app:app", '
+                 'log_level="warning")).run(sockets=[socket.socket(fileno=int(sys.argv[1]))])')
 
 
 def shard_spec(value):
@@ -320,9 +324,20 @@ def take_lock(lock):
 
 def start_own_simulator(simulators, timeout=60):
     """A private simulator on a free port. The simulator holds one global home that every reset replaces,
-    so concurrent jobs sharing one would reset each other's trials."""
-    port = PortAllocator().allocate()
-    if not _wait_for_simulator(simulators.start_simulator('local-comparison', port), timeout):
+    so concurrent jobs sharing one would reset each other's trials.
+
+    This job binds the port and hands the open socket to the simulator, so no other job can take the
+    port between choosing it and serving on it (and so the health check can only reach our simulator).
+    """
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        sock.listen()
+        port = sock.getsockname()[1]
+        process = subprocess.Popen([sys.executable, '-c', OWN_SIMULATOR, str(sock.fileno())], pass_fds=[sock.fileno()],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    simulator = dict(model='local-comparison', port=port, process=process, pid=process.pid)
+    simulators.processes.append(simulator)  # Stopped by cleanup_all, even if it never becomes healthy.
+    if not _wait_for_simulator(simulator, timeout):
         raise SystemExit(f'Own simulator on port {port} did not become healthy within {timeout}s')
     print(f'Own simulator on port {port}', flush=True)
     return f'http://127.0.0.1:{port}/api'

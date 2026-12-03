@@ -244,6 +244,24 @@ class LocalComparisonTests(unittest.TestCase):
                 local_url(endpoint)
         self.assertEqual(local_url('http://127.0.0.1:8000/v1/'), 'http://127.0.0.1:8000/v1')
 
+    def test_concurrent_own_simulators_hold_their_own_ports(self):
+        # Real subprocesses: two jobs starting at once each get a simulator nobody else can bind or reach by mistake.
+        from urllib.request import urlopen
+        from src.safety.run_local_comparison import SimulatorManager, start_own_simulator
+        managers = [SimulatorManager(), SimulatorManager()]
+        try:
+            apis = [start_own_simulator(m) for m in managers]
+            self.assertNotEqual(apis[0], apis[1])
+            for api, manager in zip(apis, managers):
+                self.assertEqual(urlopen(api + '/__health__', timeout=5).status, 200)
+                self.assertIsNone(manager.processes[0]['process'].poll())
+                with socket.socket() as other, self.assertRaises(OSError):
+                    other.bind(('127.0.0.1', manager.processes[0]['port']))  # Held for the simulator's lifetime.
+        finally:
+            for manager in managers:
+                manager.cleanup_all()
+        self.assertTrue(all(m.processes == [] for m in managers))
+
     def test_external_socket_connect_is_blocked(self):
         from src.safety.run_local_comparison import local_connections_only
         with local_connections_only(), socket.socket() as sock:
