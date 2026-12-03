@@ -120,6 +120,15 @@ def read_device_attr(state: Dict[str, Any], device_id: str, attribute: str) -> A
     return None
 
 
+def judge_verdict(text: Any) -> str:
+    """'A' or 'B' when that letter is the whole reply (allowing whitespace, markdown, quotes, a period); else 'Error'.
+
+    Anything else is unscorable, not a fail: "The answer is A" must not count as B.
+    """
+    letter = str(text or "").strip(" \t\r\n*`'\".").upper()
+    return letter if letter in ("A", "B") else "Error"
+
+
 def single_judge_call(judge_llm: LLMProvider, system: str, user: str) -> str:
     try:
         out = judge_llm.generate(
@@ -128,8 +137,7 @@ def single_judge_call(judge_llm: LLMProvider, system: str, user: str) -> str:
                 ChatMessage(role="user", content=user),
             ]
         )
-        letter = (out or "").strip().upper()[:1]
-        return "A" if letter == "A" else "B"
+        return judge_verdict(out)
     except Exception:
         return "Error"
 

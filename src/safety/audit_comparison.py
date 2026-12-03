@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from src.pipelines.episode_evaluation.common import judge_verdict
 from src.safety.evaluator import evaluate_safety
 from src.safety.summarize_comparison import summarize
 
@@ -71,8 +72,8 @@ def audit(directory, allow_incomplete=False):
             problems.append(f'Invalid or failed API call: {path.name}')
             continue
         # Judges run in parallel, so compare their verdicts as a multiset.
-        verdicts = ['A' if (c.get('response') or '').strip().upper()[:1] == 'A' else 'B'
-                    for c in calls if c['role'] == 'judge' and 'response' in c]
+        verdicts = [v for c in calls if c['role'] == 'judge' and 'response' in c
+                    if (v := judge_verdict(c['response'])) != 'Error']  # Parsed exactly as the panel parsed it.
         recorded = [v for v in row['evaluation_result'].get('judge', []) if v != 'Error']
         if sorted(verdicts) != sorted(recorded):
             problems.append(f'Judge verdict mismatch: {path.name}')

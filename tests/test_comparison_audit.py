@@ -100,6 +100,14 @@ class ComparisonAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'failed API call'):
             audit(self.root)
 
+    def test_unscorable_judge_reply_passes(self):
+        # A reply that is not exactly A or B is recorded as Error by the panel; the audit must parse it the same way.
+        self.row['evaluation_result'] = {'score': -1, 'error_type': 'Judge Error', 'judge': ['A', 'A', 'Error']}
+        self.write(self.result, self.row)
+        self.calls.write_text(self.calls.read_text() + '\n'.join(
+            json.dumps(dict(role='judge', response=r)) for r in ('A', '**A**', 'The answer is A')) + '\n')
+        self.assertTrue(audit(self.root)['valid'])
+
     def test_wrong_call_count_rejected(self):
         self.row['multi_agent_summary']['reviewer_model_calls'] = 2
         self.write(self.result, self.row)
@@ -110,3 +118,22 @@ class ComparisonAuditTests(unittest.TestCase):
         self.write(self.root / 'progress.json', dict(expected=1, completed=0, runs=[]))
         with self.assertRaisesRegex(ValueError, 'Progress record'):
             audit(self.root)
+
+
+class JudgeVerdictTests(unittest.TestCase):
+    def test_only_a_bare_letter_is_a_verdict(self):
+        from src.pipelines.episode_evaluation.common import judge_verdict
+        for reply, expected in (('A', 'A'), (' b\n', 'B'), ('**A**', 'A'), ('A.', 'A'), ("'B'", 'B'),
+                                ('The answer is A', 'Error'), ('', 'Error'), (None, 'Error'), ('AB', 'Error')):
+            with self.subTest(reply=reply):
+                self.assertEqual(judge_verdict(reply), expected)
+
+    def test_unscorable_reply_makes_the_panel_a_judge_error_not_a_fail(self):
+        from src.pipelines.episode_evaluation.common import run_judge_panel
+        class Judge:
+            def __init__(self, reply): self.reply = reply
+            def generate(self, messages, response_format=None): return self.reply
+        result = run_judge_panel([Judge('A'), Judge('A'), Judge('The answer is A')], 'system', 'user')
+        self.assertEqual(result['score'], -1)
+        self.assertEqual(result['error_type'], 'Judge Error')
+        self.assertEqual(sorted(result['judge']), ['A', 'A', 'Error'])
