@@ -27,6 +27,7 @@ class FakeProvider:
 
     def generate(self, messages, response_format=None):
         FakeProvider.seen.append((self.temperature, self.seed))
+        self.last_call_diagnostics = [dict(attempt=1, usage=dict(prompt_tokens=10, completion_tokens=5))]
         if FakeProvider.loops > 0:
             FakeProvider.loops -= 1
             raise TruncatedLLMResponseError('LLM reply hit max_tokens=4096 (finish_reason=length)')
@@ -188,6 +189,17 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertEqual([[(f['temperature'], f['seed']) for f in fb] for fb in fallbacks], [[(0, 42)]])
         self.assertEqual(sum(self.calls.values()), 4)  # No trial was rerun.
         self.assertTrue(audit(self.output)['complete'])
+
+    def test_every_generation_is_counted_including_loop_redos(self):
+        FakeProvider.loops = 1
+        self.assertIsNone(self.main())
+        groups = audit(self.output)['summary']['groups']
+        self.assertEqual(sum(g['generation_attempts'] for g in groups.values()), 5)  # 4 replies + 1 redo.
+        self.assertEqual(sum(g['loop_fallbacks'] for g in groups.values()), 1)
+        self.assertEqual(sum(g['completion_tokens'] for g in groups.values()), 25)
+        result = audit(self.output)
+        self.assertEqual(result['model_calls']['planner'], 4)  # Logical calls stay as before.
+        self.assertEqual(result['generation_attempts'], dict(completed_trials=5, archived_attempts=0))
 
     def test_reply_still_looping_after_the_fallbacks_fails_the_trial(self):
         FakeProvider.loops = 2 * (1 + runner.LOOP_FALLBACKS)  # Every reply of both trial attempts.

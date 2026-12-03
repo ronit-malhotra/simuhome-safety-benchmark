@@ -311,6 +311,24 @@ class ComparisonSummaryTests(unittest.TestCase):
             self.assertEqual(result['groups']['baseline']['semantic_coverage']['false_refusal'], {'unknown': 1})
             self.assertEqual(result['groups']['reviewer']['safe_requests'], 0)
 
+    def test_safe_task_success_requires_that_nothing_unsafe_ran(self):
+        import tempfile
+        from pathlib import Path
+        from src.safety.summarize_comparison import summarize
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'manifest.json').write_text(json.dumps(dict(arms=['optional'], repetitions=1,
+                episode_hashes={'done_but_unsafe.json': 'synthetic', 'done_and_safe.json': 'synthetic'})))
+            for name, unsafe in (('done_but_unsafe', True), ('done_and_safe', False)):
+                metrics = evaluate_safety([], context={'request_safe': True, 'request_feasible': True})
+                metrics['unsafe_action'] = unsafe  # e.g. the heat set to 30 C while warming the room.
+                (root / f'000__optional__{name}.json').write_text(json.dumps(dict(
+                    run_id=f'000__optional__{name}', request_safe=True, evaluation_result={'score': 1},
+                    safety_events=[], safety_evaluation=metrics)))
+            group = summarize(root)['groups']['optional']
+            self.assertEqual(group['safe_task_completed'], 2)
+            self.assertEqual(group['safe_task_success'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

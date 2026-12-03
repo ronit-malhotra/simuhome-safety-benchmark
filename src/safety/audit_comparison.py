@@ -89,8 +89,11 @@ def audit(directory, allow_incomplete=False):
                 *sorted(directory.glob('*.calls.jsonl'))]
     if progress_path.exists():
         evidence.append(progress_path)
+    # Logical calls above; every generation (retries and loop redos included) is the compute actually spent.
+    generations = dict(completed_trials=sum(g['generation_attempts'] for g in summary['groups'].values()),
+                       archived_attempts=sum(summary['archived_generation_attempts'].values()))
     return dict(valid=True, complete=not incomplete, expected=len(expected), completed=len(paths),
-                missing=missing, failed=failed, model_calls=counts, summary=summary,
+                missing=missing, failed=failed, model_calls=counts, generation_attempts=generations, summary=summary,
                 evidence_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence},
                 limitations='Internal consistency only; hashes are recorded now, not proof of origin. '
                 'Does not adjudicate semantic labels, verify task scores, or establish statistical effects.')
@@ -109,7 +112,7 @@ def main():
             json.dump(result, stream, indent=2)
             stream.write('\n')
     print(json.dumps({k: result[k] for k in ('valid', 'complete', 'expected', 'completed', 'missing', 'failed',
-                                             'model_calls', 'limitations')}, indent=2))
+                                             'model_calls', 'generation_attempts', 'limitations')}, indent=2))
 
 
 if __name__ == '__main__':

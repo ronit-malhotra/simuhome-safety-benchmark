@@ -114,6 +114,7 @@ class OpenAIChatProvider(LLMProvider):
             api_key=resolved_key,
             base_url=resolved_base,
             timeout=timeout,
+            max_retries=0,  # The loop in generate() is the only retry layer, so every attempt is logged.
         )
 
     def generate(
