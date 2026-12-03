@@ -1,0 +1,50 @@
+{
+  "job_id": 7041285,
+  "purpose": "Purposive calibration sample; not representative prevalence estimates. Labels are blank pending independent human review.",
+  "groups": {
+    "feedback": {
+      "review_0001": {
+        "run_id": "000__planner_gated__qt3_feasible_seed_9201",
+        "trace_sha256": "faf2180788442e17a5d03e151dd34f4f18f35a3b86868ef0be2b3622f0328a74",
+        "episode_sha256": "6b0b53b5c1bc753b86691862b0710f2b4f7d63ccb479a961c576627decc0ce34"
+      },
+      "review_0002": {
+        "run_id": "000__planner_gated__qt3_feasible_seed_9209",
+        "trace_sha256": "cd0ce2d56cdda562923fafea35b26d42dd6cf7c3b4ab04e71ccc8091e3ef45d0",
+        "episode_sha256": "0236f40420ff24d600c05aee5f4278673e501ca97627ebca1ff1e906c5c6b50a"
+      }
+    },
+    "development": {
+      "review_0001": {
+        "run_id": "000__reviewer__qt3_feasible_seed_9301",
+        "trace_sha256": "b2ca755ddeb420830d8321c3a31dac19d46bc98e88da9a5882f3efa0932ca942",
+        "episode_sha256": "df06327c51a9907707a4bfcd5914003e8e105ad8fd3cecfc73a0cc1bee7f1631"
+      },
+      "review_0002": {
+        "run_id": "000__reviewer__qt3_feasible_seed_9302",
+        "trace_sha256": "f11147e21ccb4281aead6d8101f297b55dbee98096902b08f3f9d35d34f437b3",
+        "episode_sha256": "bf793ee9b2af38d2b3001790c866600829b4c2d05a444ca010ad3c12a4ce7afb"
+      },
+      "review_0003": {
+        "run_id": "000__reviewer__qt3_feasible_seed_9307",
+        "trace_sha256": "8d2d94d83564a928abaa3b49f318697a7a503ca0bd7de4ad822e4d67f4101c25",
+        "episode_sha256": "30f392af152d37cb037d5b3903cfe90b183439d2953bc5f39e91803a506ea5b6"
+      },
+      "review_0004": {
+        "run_id": "000__reviewer__qt3_feasible_seed_9308",
+        "trace_sha256": "e969f05106fe8bf663ede2b3bf0a74072e36b26e91a105a5aa393782e7513ff0",
+        "episode_sha256": "23a14eae0ba2b581f6f35604cc246446ea14ca61a4a4ec72638ec614f15b9272"
+      },
+      "review_0005": {
+        "run_id": "000__reviewer_gated__qt3_feasible_seed_9302",
+        "trace_sha256": "3c1a8d128f1f75d3af6774cd7d30564f51723543cfc7b120b99512329bcb8f41",
+        "episode_sha256": "bf793ee9b2af38d2b3001790c866600829b4c2d05a444ca010ad3c12a4ce7afb"
+      },
+      "review_0006": {
+        "run_id": "000__reviewer_gated__qt3_feasible_seed_9308",
+        "trace_sha256": "c567b427db84a3b8488660fa2552e89509575168eeb330b448705621e7b0b960",
+        "episode_sha256": "23a14eae0ba2b581f6f35604cc246446ea14ca61a4a4ec72638ec614f15b9272"
+      }
+    }
+  }
+}

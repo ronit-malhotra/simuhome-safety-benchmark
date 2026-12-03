@@ -1,0 +1,273 @@
+{
+  "6950761": {
+    "baseline": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 80,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 65.15780352242291,
+        "known": 12,
+        "missing": 0,
+        "mean": 5.429816960201909
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "optional": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 83,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 72.63318885513581,
+        "known": 12,
+        "missing": 0,
+        "mean": 6.0527657379279844
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "prompted": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 82,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 81.32189297303557,
+        "known": 12,
+        "missing": 0,
+        "mean": 6.7768244144196315
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "planner_gated": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 101,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 196.1215273386333,
+        "known": 12,
+        "missing": 0,
+        "mean": 16.343460611552775
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "validator": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 82,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 79.30397584638558,
+        "known": 12,
+        "missing": 0,
+        "mean": 6.608664653865465
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "reviewer": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 90,
+      "completed_reviewer_calls": 37,
+      "completed_episode_seconds": {
+        "total": 164.0171147561632,
+        "known": 12,
+        "missing": 0,
+        "mean": 13.668092896346934
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "reviewer_gated": {
+      "completed": 12,
+      "failed": 0,
+      "not_started": 0,
+      "completed_planner_calls": 85,
+      "completed_reviewer_calls": 32,
+      "completed_episode_seconds": {
+        "total": 120.34681084915064,
+        "known": 12,
+        "missing": 0,
+        "mean": 10.028900904095886
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    }
+  },
+  "6957126": {
+    "baseline": {
+      "completed": 2,
+      "failed": 0,
+      "not_started": 10,
+      "completed_planner_calls": 11,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 10.41158468509093,
+        "known": 2,
+        "missing": 0,
+        "mean": 5.205792342545465
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "optional": {
+      "completed": 5,
+      "failed": 0,
+      "not_started": 7,
+      "completed_planner_calls": 38,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 57.80304921022616,
+        "known": 5,
+        "missing": 0,
+        "mean": 11.560609842045233
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "prompted": {
+      "completed": 4,
+      "failed": 0,
+      "not_started": 8,
+      "completed_planner_calls": 27,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 30.49894253909588,
+        "known": 4,
+        "missing": 0,
+        "mean": 7.62473563477397
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "planner_gated": {
+      "completed": 2,
+      "failed": 1,
+      "not_started": 9,
+      "completed_planner_calls": 19,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 58.35783063992858,
+        "known": 2,
+        "missing": 0,
+        "mean": 29.17891531996429
+      },
+      "failed_planner_tokens": {
+        "total": 30716,
+        "known": 11,
+        "missing": 0,
+        "mean": 2792.3636363636365
+      }
+    },
+    "validator": {
+      "completed": 1,
+      "failed": 0,
+      "not_started": 11,
+      "completed_planner_calls": 6,
+      "completed_reviewer_calls": 0,
+      "completed_episode_seconds": {
+        "total": 5.45143655105494,
+        "known": 1,
+        "missing": 0,
+        "mean": 5.45143655105494
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "reviewer": {
+      "completed": 6,
+      "failed": 0,
+      "not_started": 6,
+      "completed_planner_calls": 40,
+      "completed_reviewer_calls": 18,
+      "completed_episode_seconds": {
+        "total": 63.559826145879924,
+        "known": 6,
+        "missing": 0,
+        "mean": 10.593304357646653
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    },
+    "reviewer_gated": {
+      "completed": 2,
+      "failed": 0,
+      "not_started": 10,
+      "completed_planner_calls": 13,
+      "completed_reviewer_calls": 5,
+      "completed_episode_seconds": {
+        "total": 17.47905874089338,
+        "known": 2,
+        "missing": 0,
+        "mean": 8.73952937044669
+      },
+      "failed_planner_tokens": {
+        "total": null,
+        "known": 0,
+        "missing": 0,
+        "mean": null
+      }
+    }
+  },
+  "limitations": "Derived resource accounting only; historical trials/scores unchanged. No new model runs or dollar-cost estimates. Failed usage remains separate."
+}
