@@ -43,14 +43,16 @@ class RunnerResilienceTests(unittest.TestCase):
         self.fail = Counter()  # run stem -> remaining failures
         FakeProvider.loops, FakeProvider.seen = 0, []
         self.agent_fails = set()
+        self.sim_apis = []  # base_url of every trial
         for target, replacement in (('OpenAIChatProvider', FakeProvider), ('run_single_config', self.fake_trial)):
             patcher = patch.object(runner, target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def fake_trial(self, *, cfg_path, agent_strategy, condition, main_llm, **_):
+    def fake_trial(self, *, cfg_path, agent_strategy, condition, main_llm, base_url, **_):
         key = (Path(cfg_path).stem, agent_strategy, condition)
         self.calls[key] += 1
+        self.sim_apis.append(base_url)
         if Path(cfg_path).stem in self.agent_fails:
             # The model keeps hitting the reply cap: a model failure, returned as a scored trial.
             FakeProvider.loops = 1 + runner.LOOP_FALLBACKS
@@ -247,6 +249,46 @@ class RunnerResilienceTests(unittest.TestCase):
         self.assertIsNone(self.main('--resume'))
         self.assertFalse(lock.exists())  # Released when the job ends.
         self.assertTrue(audit(self.output)['complete'])
+
+    def own_simulators(self, healthy=True):
+        """Fake the simulator subprocess: each start gets the next port; records starts and cleanups."""
+        events, ports = [], iter(range(9100, 9200))
+        class Allocator:
+            def allocate(self): return next(ports)
+        class Manager:
+            def __init__(self): self.started = []
+            def start_simulator(self, model, port):
+                self.started.append(port); events.append(('start', port))
+                return dict(port=port)
+            def cleanup_all(self):
+                events.extend(('stop', port) for port in self.started)
+        for target, replacement in (('PortAllocator', Allocator), ('SimulatorManager', Manager),
+                                    ('_wait_for_simulator', lambda simulator, timeout: healthy)):
+            patcher = patch.object(runner, target, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return events
+
+    def test_each_job_gets_its_own_simulator_and_stops_it(self):
+        events = self.own_simulators()
+        self.fail.update({'qt4-1_feasible_seed_9305': 99, 'qt4-1_feasible_seed_9306': 99})  # Stopped even when trials fail.
+        self.assertIsNone(self.main('--prepare-only', '--own-simulator'))
+        self.assertEqual(json.loads((self.output / 'manifest.json').read_text())['sim_api'], 'private simulator per job')
+        for shard in ('0/2', '1/2'):
+            self.assertIn('trial(s) failed', self.main('--shard', shard, '--own-simulator'))
+        self.assertEqual(events, [('start', 9100), ('stop', 9100), ('start', 9101), ('stop', 9101)])
+        self.assertEqual(set(self.sim_apis), {'http://127.0.0.1:9100/api', 'http://127.0.0.1:9101/api'})
+
+    def test_unhealthy_own_simulator_runs_nothing_and_cleans_up(self):
+        events = self.own_simulators(healthy=False)
+        self.assertIsNone(self.main('--prepare-only'))
+        self.assertIn('did not become healthy', self.main('--resume', '--own-simulator'))
+        self.assertEqual(sum(self.calls.values()), 0)
+        self.assertEqual(events, [('start', 9100), ('stop', 9100)])
+        self.assertFalse((self.output / 'progress' / 'shard-0-of-1.lock').exists())
+
+    def test_own_simulator_and_sim_api_are_exclusive(self):
+        self.assertIn('not allowed with argument', self.main('--own-simulator', '--sim-api', 'http://127.0.0.1:8001/api'))
 
     def test_split_selects_held_out_cases_and_is_frozen(self):
         base = ['--episodes', 'data/safety/cases_v2', '--arms', 'optional']

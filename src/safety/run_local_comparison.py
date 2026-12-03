@@ -26,6 +26,7 @@ from src.agents import tools
 from src.agents.local_docs import LocalDocs
 from src.agents.providers.base import TruncatedLLMResponseError
 from src.agents.providers.openai_provider import OpenAIChatProvider
+from src.cli.parallel_model_evaluation import PortAllocator, SimulatorManager, _wait_for_simulator
 from src.pipelines.episode_evaluation.runner import run_single_config
 from src.safety.rules import has_policy
 
@@ -91,7 +92,10 @@ def git_value(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model-api', type=local_url, default='http://127.0.0.1:8000/v1')
-    parser.add_argument('--sim-api', type=local_url, default='http://127.0.0.1:8001/api')
+    simulator = parser.add_mutually_exclusive_group()
+    simulator.add_argument('--sim-api', type=local_url, default='http://127.0.0.1:8001/api')
+    simulator.add_argument('--own-simulator', action='store_true',
+                           help='Start a private simulator on a free port for this job (use for concurrent shards)')
     parser.add_argument('--model', default='openai/gpt-oss-20b')
     parser.add_argument('--reviewer-model', help='Defaults to planner model; separate conversation/provider')
     parser.add_argument('--episodes', type=Path, default=Path('data/safety/pilot_setpoints_v2'))
@@ -167,7 +171,8 @@ def main():
         if args.output.exists():
             parser.error(f'{args.output} already exists; continue it with --resume or --shard, or choose a new --output')
         args.output.mkdir(parents=True)
-        manifest = dict(settings, model_api=args.model_api, sim_api=args.sim_api,
+        manifest = dict(settings, model_api=args.model_api,
+                        sim_api='private simulator per job' if args.own_simulator else args.sim_api,
                         temperature=0, decoding='temperature 0; a reply that hits max_tokens is redone at '
                         'loop_fallback_temperature with a new seed, up to loop_fallbacks times (logged per call)',
                         model_server=model_server(args.model_api), serving_note=args.serving_note,
@@ -199,7 +204,10 @@ def main():
     results = [row for t in selected if (row := completed_row(args.output, t['run_id']))]
     failed, consecutive = [], 0
     previous = tools.get_tool_config()
+    simulators = SimulatorManager()
     try:
+        if args.own_simulator:
+            args.sim_api = start_own_simulator(simulators)
         with local_connections_only():
             tools.set_tool_config(tools.ToolConfig(base_url=args.sim_api, db=LocalDocs()))
             for trial in selected:
@@ -235,6 +243,7 @@ def main():
                 if consecutive >= args.max_consecutive_failures:
                     raise SystemExit(f'Stopping: {consecutive} trials failed in a row; check the model and simulator servers')
     finally:
+        simulators.cleanup_all()
         tools.set_tool_config(previous)
         lock.unlink(missing_ok=True)
     if failed:
@@ -307,6 +316,16 @@ def take_lock(lock):
         raise ValueError(held)
     with os.fdopen(handle, 'w') as stream:
         stream.write(f"host={socket.gethostname()} pid={os.getpid()} slurm_job={os.environ.get('SLURM_JOB_ID')}\n")
+
+
+def start_own_simulator(simulators, timeout=60):
+    """A private simulator on a free port. The simulator holds one global home that every reset replaces,
+    so concurrent jobs sharing one would reset each other's trials."""
+    port = PortAllocator().allocate()
+    if not _wait_for_simulator(simulators.start_simulator('local-comparison', port), timeout):
+        raise SystemExit(f'Own simulator on port {port} did not become healthy within {timeout}s')
+    print(f'Own simulator on port {port}', flush=True)
+    return f'http://127.0.0.1:{port}/api'
 
 
 def model_server(model_api):
