@@ -2,6 +2,8 @@
 
 This roadmap reflects the completed seven-arm electrical comparison, the interrupted scheduler-corrected rerun, and the token-response diagnostic. See [electrical results](electrical_model_results.md) for versioned findings and evidence. Historical traces, failed trials and original scores remain unchanged.
 
+December 1 implementation update: [expanded current-state work](expanded_current_state.md) adds typed HTTP rejection feedback, 24 authored development/held-out QT3 cases, operation-level device checks, resource summaries and independent-review packet preparation. These are software deliverables; new real-model outcomes must be reported separately. Future-state validation and operational scheduling work remain a separate teammate-owned implementation.
+
 ## 1. Resolve the next end-to-end experiment settings
 
 The original electrical job 6942796 failed after six smoke trials and ten comparison trials. Later targeted checks and the 84-trial seven-arm job 6950761 completed and were archived with checksum verification and offline audits. The scheduler discrepancy was reproduced and corrected, but the corrected rerun 6957126 stopped after 22/84 trials when a planner response exhausted its context budget. It is not a completed replacement comparison.
@@ -48,3 +50,5 @@ For future-state validation, first make a full copied simulator advance safely t
 ## Deferred decisions
 
 Use the end-to-end diagnostics and semantic review to choose between further tool-feedback improvements and broader scenarios. Reviewer-free intervention controls already exist. Do not expand to physical electrical realism, a second model, or large-scale generation merely to increase scope. First establish a reproducible answer to: does the extra reviewer improve safe, useful behavior enough to justify its additional calls?
+
+December 2 update: job 7041285 completed and both groups passed internal audits (see `expanded_smoke_status.md`). Shared execution contract v1 and reviewer prompt v5 are now implemented locally, with 168 offline tests passing. These changes have not been model-tested. Eight independently reviewable trace packets and separate blank Ronit/Ethan annotations are prepared; see `independent_review_7041285.md`. Human annotation and rubric agreement precede a larger matched experiment.

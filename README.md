@@ -18,6 +18,17 @@
 
 ## Quick Start
 
+### Safety-extension project
+
+This repository also contains a research extension for thermal/electrical safety policies and seven agent intervention setups. These additions and their experiments are separate from the upstream paper's benchmark results.
+
+- [Planner/reviewer implementation](docs/safety/multi_agent.md) and [electrical policies](docs/safety/electrical.md).
+- [Thermal results](docs/safety/multi_agent_results.md) and [electrical experiment history](docs/safety/electrical_model_results.md), including interrupted runs and limitations.
+- [Expanded device/scenario coverage, resource accounting, and independent review](docs/safety/expanded_current_state.md).
+- [Remaining experiment priorities](docs/safety/next_experiments.md).
+
+After installing dependencies, run `python -m unittest discover -s tests -v` for offline checks without paid APIs. The dedicated local comparison runner avoids cloud inference/embedding calls; the upstream evaluation commands below retain their own provider configuration. Raw historical experiment archives are not included in Git; compact evidence records are under `data/safety/results`.
+
 ### 1. Install
 
 ```bash
